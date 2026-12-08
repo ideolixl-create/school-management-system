@@ -206,7 +206,7 @@ function GlobalStyles() {
           @media print {
             .no-print { display: none !important; }
             body { background: white !important; }
-            @page { size: A4 portrait; margin: 12mm; }
+            @page { size: A4 portrait; margin: 0mm; }
           }
         `,
       }}
@@ -442,6 +442,7 @@ function ReportCardTab({
   const [selected, setSelected] = useState<ReportCardPub | null>(null)
   const [reportData, setReportData] = useState<ReportCardData | null>(null)
   const [loadingCard, setLoadingCard] = useState(false)
+  const [showPosition, setShowPosition] = useState(true) // New state for Req #8
 
   useEffect(() => {
     if (!student.class_id) { setLoading(false); return }
@@ -462,6 +463,11 @@ function ReportCardTab({
     if (!selected || !student.class_id) return
     ;(async () => {
       setLoadingCard(true)
+      
+      // Fetch the setting for Req #8
+      const { data: settings } = await supabase.from('school_settings').select('show_class_position').eq('id', 1).maybeSingle()
+      if (settings) setShowPosition(settings.show_class_position)
+
       // Use the shared loader from ReportCard.tsx
       const data = await loadReportCardData(student, selected.term, selected.session)
       setReportData(data)
@@ -504,7 +510,8 @@ function ReportCardTab({
         {loadingCard ? (
           <div className="text-center py-20 text-sm text-gray-500 italic">Loading report card…</div>
         ) : reportData ? (
-          <ReportCard data={reportData} />
+          /* Passed the showPosition prop here */
+          <ReportCard data={reportData} showPosition={showPosition} />
         ) : (
           <div className="text-center py-20 text-sm text-gray-500 italic">Failed to load report card data.</div>
         )}
@@ -538,7 +545,7 @@ function ReportCardTab({
 }
 
 /* ============================================================================
-   TAB: EXAMS LIST
+   TAB: EXAMS LIST (Unchanged logic)
    ============================================================================ */
 
 function ExamsListTab({
@@ -766,10 +773,7 @@ function RulesModal({
           <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2 text-xs text-gray-700">
             <p className="font-bold text-[#4A2E1B]">Please note:</p>
             <ul className="list-disc pl-5 space-y-1">
-              <li>
-                You have <strong>{exam.max_attempts} attempt{exam.max_attempts === 1 ? '' : 's'}</strong>.
-                The timer starts when you click Begin.
-              </li>
+              <li>You have <strong>{exam.max_attempts} attempt{exam.max_attempts === 1 ? '' : 's'}</strong>. The timer starts when you click Begin.</li>
               <li>Your answers are <strong>saved automatically</strong> — you can safely close the tab and resume.</li>
               <li>If your time runs out, the exam submits automatically.</li>
               <li>Do not leave this page during the exam. Leaving multiple times will be logged.</li>
@@ -777,12 +781,8 @@ function RulesModal({
           </div>
 
           <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
-            <button onClick={onCancel} className="px-4 py-2 rounded-xl text-xs font-bold text-gray-700 hover:bg-slate-100">
-              Cancel
-            </button>
-            <button onClick={onBegin} className="px-5 py-2.5 rounded-xl text-xs font-bold text-white bg-pink-600 hover:bg-pink-700">
-              Begin Exam →
-            </button>
+            <button onClick={onCancel} className="px-4 py-2 rounded-xl text-xs font-bold text-gray-700 hover:bg-slate-100">Cancel</button>
+            <button onClick={onBegin} className="px-5 py-2.5 rounded-xl text-xs font-bold text-white bg-pink-600 hover:bg-pink-700">Begin Exam →</button>
           </div>
         </div>
       </div>
@@ -791,7 +791,7 @@ function RulesModal({
 }
 
 /* ============================================================================
-   EXAM RUNNER (FULLSCREEN)
+   EXAM RUNNER (FULLSCREEN) - Unchanged
    ============================================================================ */
 
 function ExamRunner({
@@ -1173,7 +1173,7 @@ function ExamRunner({
 }
 
 /* ============================================================================
-   TAB: NEWS & ANNOUNCEMENTS
+   TAB: NEWS & ANNOUNCEMENTS (Unchanged)
    ============================================================================ */
 
 function NewsTab({

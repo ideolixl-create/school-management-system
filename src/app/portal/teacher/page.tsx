@@ -2,13 +2,15 @@
 
 /* ============================================================================
    THE TRUSTWORTHY SCHOOLS — TEACHER PORTAL
-   v6.1 — Session default 2026/2027 (aligned with admin)
+   v6.3 — Broadsheet Tab, Behavioural Dropdowns (Character only), CBT PDF
    ============================================================================ */
 
 import { useState, useEffect, useMemo, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import * as XLSX from 'xlsx'
+import jsPDF from 'jspdf'
+import autoTable from 'jspdf-autotable'
 
 /* ============================================================================
    TYPES
@@ -78,15 +80,21 @@ type Announcement = {
 }
 
 type Toast = { id: number; msg: string; tone: 'success' | 'error' | 'info' | 'warn' }
+type TabType = 'attendance' | 'scores' | 'behavioural' | 'broadsheet' | 'cbt' | 'news'
 
 /* ============================================================================
-   CONSTANTS
+   CONSTANTS & HELPERS
    ============================================================================ */
 
 const TERMS = ['First Term', 'Second Term', 'Third Term'] as const
 type Term = typeof TERMS[number]
 
 const SCORE_MAX = { ca: 40, exam: 60 }
+
+const SCHOOL_INFO = {
+  name: 'The Trustworthy Schools',
+  logo: 'https://raw.githubusercontent.com/ideolixlearninghub/Trustworthy_schoolsexam/main/The%20trustworthy%20school%20logo.jpg',
+}
 
 const AFFECTIVE_TRAITS = [
   { key: 'punctuality', label: 'Punctuality' },
@@ -110,9 +118,19 @@ const PSYCHOMOTOR_SKILLS = [
   { key: 'musical_skills', label: 'Musical Skills' },
 ]
 
-/* ============================================================================
-   HELPERS
-   ============================================================================ */
+// Only character-based comments (Req #2)
+const STANDARD_BEHAVIOURAL_COMMENTS = [
+  "A well-behaved and respectful student.",
+  "An exceptionally hardworking and dedicated student.",
+  "Shows great politeness and interacts well with peers.",
+  "A reliable and honest student. Keep it up!",
+  "Very cooperative and helpful in class activities.",
+  "Needs to improve on punctuality and focus.",
+  "A quiet and attentive student who listens well.",
+  "Shows good leadership qualities among peers.",
+  "Needs to be more attentive and participate in class.",
+  "A neat and organized student."
+]
 
 function gradeFromTotal(total: number): string {
   if (total >= 70) return 'A1'
@@ -187,10 +205,10 @@ export default function TeacherPortal() {
   const [subjects, setSubjects] = useState<SubjectRow[]>([])
   const [myClassIds, setMyClassIds] = useState<string[]>([])
   const [loadingMeta, setLoadingMeta] = useState(true)
-  const [activeTab, setActiveTab] = useState<'attendance' | 'scores' | 'behavioural' | 'cbt' | 'news'>('attendance')
+  const [activeTab, setActiveTab] = useState<TabType>('attendance')
 
   const [currentTerm, setCurrentTerm] = useState<Term>('First Term')
-  const [currentSession, setCurrentSession] = useState('2026/2027')   // ← aligned with admin
+  const [currentSession, setCurrentSession] = useState('2026/2027')
 
   const [toasts, setToasts] = useState<Toast[]>([])
   const showToast = useCallback((msg: string, tone: Toast['tone'] = 'success') => {
@@ -380,11 +398,20 @@ export default function TeacherPortal() {
         <div className="bg-white border-b border-slate-200">
           <div className="max-w-6xl mx-auto px-4 sm:px-6">
             <div className="flex gap-1 overflow-x-auto">
-              <TabBtn id="attendance" current={activeTab} onClick={setActiveTab} label="Attendance" />
-              <TabBtn id="scores" current={activeTab} onClick={setActiveTab} label="Score Entry" />
+              {/* Req #6: Only show Attendance if Class Teacher */}
               {isClassTeacher && (
-                <TabBtn id="behavioural" current={activeTab} onClick={setActiveTab} label="Behavioural Ratings" />
+                <TabBtn id="attendance" current={activeTab} onClick={setActiveTab} label="Attendance" />
               )}
+              <TabBtn id="scores" current={activeTab} onClick={setActiveTab} label="Score Entry" />
+              
+              {isClassTeacher && (
+                <>
+                  <TabBtn id="behavioural" current={activeTab} onClick={setActiveTab} label="Behavioural Ratings" />
+                  {/* Req #1: Broadsheet Tab */}
+                  <TabBtn id="broadsheet" current={activeTab} onClick={setActiveTab} label="Broadsheet" />
+                </>
+              )}
+              
               <TabBtn id="cbt" current={activeTab} onClick={setActiveTab} label="CBT Results" />
               <TabBtn id="news" current={activeTab} onClick={setActiveTab} label="📢 News" />
             </div>
@@ -397,8 +424,8 @@ export default function TeacherPortal() {
               <div className="text-center py-20 text-sm text-gray-500 italic">Loading…</div>
             ) : (
               <>
-                {activeTab === 'attendance' && (
-                  <AttendanceTab classes={scoreEntryClasses} currentTerm={currentTerm} currentSession={currentSession} showToast={showToast} />
+                {activeTab === 'attendance' && isClassTeacher && (
+                  <AttendanceTab classes={classTeacherClasses} currentTerm={currentTerm} currentSession={currentSession} showToast={showToast} />
                 )}
                 {activeTab === 'scores' && (
                   <ScoresTab
@@ -418,10 +445,20 @@ export default function TeacherPortal() {
                     showToast={showToast}
                   />
                 )}
+                {activeTab === 'broadsheet' && isClassTeacher && (
+                  <BroadsheetTab 
+                    classes={classTeacherClasses} 
+                    currentTerm={currentTerm} 
+                    currentSession={currentSession} 
+                    showToast={showToast} 
+                  />
+                )}
                 {activeTab === 'cbt' && (
                   <CbtResultsTab
                     classes={scoreEntryClasses}
                     teacherSubjectIds={teacherSubjectIds}
+                    currentTerm={currentTerm}
+                    currentSession={currentSession}
                     showToast={showToast}
                   />
                 )}
@@ -455,9 +492,9 @@ export default function TeacherPortal() {
 function TabBtn({
   id, current, onClick, label,
 }: {
-  id: 'attendance' | 'scores' | 'behavioural' | 'cbt' | 'news'
+  id: TabType
   current: string
-  onClick: (v: 'attendance' | 'scores' | 'behavioural' | 'cbt' | 'news') => void
+  onClick: (v: TabType) => void
   label: string
 }) {
   const active = current === id
@@ -474,7 +511,7 @@ function TabBtn({
 }
 
 /* ============================================================================
-   TAB: ATTENDANCE (Daily & Term Summary)
+   TAB: ATTENDANCE (Guarded)
    ============================================================================ */
 
 function AttendanceTab({
@@ -807,7 +844,7 @@ function AttendanceTab({
 }
 
 /* ============================================================================
-   TAB: SCORES
+   TAB: SCORES (Unchanged)
    ============================================================================ */
 
 function ScoresTab({
@@ -1293,7 +1330,7 @@ function ScoresTab({
 }
 
 /* ============================================================================
-   TAB: BEHAVIOURAL RATINGS
+   TAB: BEHAVIOURAL RATINGS (Req #2 - Dropdown Added)
    ============================================================================ */
 
 function BehaviouralTab({
@@ -1498,11 +1535,22 @@ function BehaviouralTab({
 
                         <div>
                           <h4 className="text-xs font-black uppercase tracking-wider text-pink-700 mb-2">Teacher's Comment</h4>
+                          {/* Req #2: Dropdown of standard comments */}
+                          <select
+                            value={r.comment}
+                            onChange={(e) => setComment(s.id, e.target.value)}
+                            className="w-full text-sm p-3 mb-2 bg-white border border-slate-200 rounded-xl outline-none"
+                          >
+                            <option value="">-- Select a standard character comment --</option>
+                            {STANDARD_BEHAVIOURAL_COMMENTS.map((c) => (
+                              <option key={c} value={c}>{c}</option>
+                            ))}
+                          </select>
                           <textarea
                             rows={3}
                             value={r.comment}
                             onChange={(e) => setComment(s.id, e.target.value)}
-                            placeholder="e.g. A hardworking and well-behaved student."
+                            placeholder="Or type a custom character comment here..."
                             className="w-full text-sm p-3 bg-white border border-slate-200 rounded-xl outline-none resize-none"
                           />
                         </div>
@@ -1531,14 +1579,187 @@ function BehaviouralTab({
 }
 
 /* ============================================================================
-   TAB: CBT RESULTS (With Excel Download)
+   TAB: BROADSHEET (New - Req #1)
+   ============================================================================ */
+
+function BroadsheetTab({
+  classes, currentTerm, currentSession, showToast,
+}: {
+  classes: ClassRow[]
+  currentTerm: Term
+  currentSession: string
+  showToast: (m: string, t?: Toast['tone']) => void
+}) {
+  const [classId, setClassId] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [broadsheetData, setBroadsheetData] = useState<{
+    students: Student[]
+    subjects: SubjectRow[]
+    scores: Record<string, Record<string, { ca: number; exam: number; total: number; grade: string }>>
+  } | null>(null)
+
+  useEffect(() => {
+    if (!classId && classes.length === 1) setClassId(classes[0].id)
+  }, [classes, classId])
+
+  useEffect(() => {
+    if (!classId) { setBroadsheetData(null); return }
+    load()
+  }, [classId, currentTerm, currentSession])
+
+  async function load() {
+    setLoading(true)
+    // 1. Fetch students
+    const { data: stds } = await supabase.from('students').select('*').eq('class_id', classId).order('full_name')
+    // 2. Fetch subjects
+    const { data: subjs } = await supabase.from('subjects').select('*').order('name')
+    // 3. Fetch all scores for this class/term/session
+    const { data: scs } = await supabase.from('scores').select('*').eq('class_id', classId).eq('term', currentTerm).eq('session', currentSession)
+
+    const structured: typeof broadsheetData = {
+      students: (stds || []) as Student[],
+      subjects: (subjs || []) as SubjectRow[],
+      scores: {},
+    }
+
+    ;(stds || []).forEach((s: any) => {
+      structured.scores[s.id] = {}
+      ;(subjs || []).forEach((sub: any) => {
+        const found = scs?.find((x: any) => x.student_id === s.id && x.subject_id === sub.id)
+        if (found) {
+          const ca = found.test_score || 0
+          const exam = found.exam_score || 0
+          const total = ca + exam
+          structured.scores[s.id][sub.id] = { ca, exam, total, grade: gradeFromTotal(total) }
+        } else {
+          structured.scores[s.id][sub.id] = { ca: 0, exam: 0, total: 0, grade: '-' }
+        }
+      })
+    })
+
+    setBroadsheetData(structured)
+    setLoading(false)
+  }
+
+  async function downloadPDF() {
+    if (!broadsheetData || !classId) return
+    
+    const className = classes.find(c => c.id === classId)?.name || 'Class'
+    const doc = new jsPDF('landscape')
+
+    // Header
+    doc.setFontSize(16)
+    doc.text(SCHOOL_INFO.name, 148, 15, { align: 'center' })
+    doc.setFontSize(11)
+    doc.text(`Broadsheet - ${className}`, 148, 22, { align: 'center' })
+    doc.text(`Term: ${currentTerm} | Session: ${currentSession}`, 148, 28, { align: 'center' })
+
+    // Table Data
+    const head = [['Student Name', ...broadsheetData.subjects.map(s => s.name), 'Total', 'Avg']]
+    
+    const body = broadsheetData.students.map(student => {
+      const rowScores = broadsheetData.subjects.map(sub => {
+        const score = broadsheetData.scores[student.id]?.[sub.id]
+        return score && score.total > 0 ? score.total.toString() : '-'
+      })
+      const totalScore = broadsheetData.subjects.reduce((acc, sub) => acc + (broadsheetData.scores[student.id]?.[sub.id]?.total || 0), 0)
+      const avg = broadsheetData.subjects.length > 0 ? (totalScore / broadsheetData.subjects.length).toFixed(1) : '0'
+      
+      return [student.full_name, ...rowScores, totalScore.toString(), avg]
+    })
+
+    autoTable(doc, {
+      startY: 35,
+      head: head,
+      body: body,
+      theme: 'grid',
+      headStyles: { fillColor: [74, 46, 27], fontSize: 8 },
+      bodyStyles: { fontSize: 8 },
+      styles: { cellPadding: 1.5 },
+      columnStyles: {
+        0: { cellWidth: 40 }, // Student name column wider
+      }
+    })
+
+    doc.save(`Broadsheet_${className}_${currentTerm.replace(/\s+/g, '_')}.pdf`)
+    showToast('Broadsheet downloaded as PDF.', 'success')
+  }
+
+  return (
+    <div className="space-y-5">
+      <div className="bg-white rounded-2xl shadow-sm ring-1 ring-slate-200 p-5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label className="block text-xs font-bold text-[#4A2E1B] mb-1">Class</label>
+            <select value={classId} onChange={(e) => setClassId(e.target.value)} className="w-full text-sm px-3 py-2.5 bg-white border border-pink-200 rounded-xl outline-none">
+              <option value="">-- Choose Class --</option>
+              {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          </div>
+          <div className="flex items-end justify-end">
+            <button 
+              onClick={downloadPDF} 
+              disabled={!broadsheetData || loading}
+              className="bg-[#4A2E1B] text-white px-6 py-2.5 rounded-xl text-xs font-bold hover:bg-[#382213] disabled:opacity-50"
+            >
+              📥 Download PDF
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {classId && (
+        <div className="bg-white rounded-2xl shadow-sm ring-1 ring-slate-200 overflow-hidden">
+          {loading ? (
+            <div className="p-12 text-center text-xs text-gray-400 italic">Generating broadsheet…</div>
+          ) : broadsheetData && broadsheetData.students.length > 0 ? (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead>
+                  <tr className="bg-slate-100">
+                    <th className="p-2 border border-slate-300 font-bold sticky left-0 bg-slate-100 min-w-[150px]">Student Name</th>
+                    {broadsheetData.subjects.map(sub => (
+                      <th key={sub.id} className="p-2 border border-slate-300 font-bold text-center min-w-[60px]">{sub.name}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {broadsheetData.students.map((s, i) => (
+                    <tr key={s.id} className={i % 2 === 0 ? 'bg-white' : 'bg-slate-50'}>
+                      <td className="p-2 border border-slate-300 font-semibold text-[#4A2E1B] sticky left-0 bg-inherit">{s.full_name}</td>
+                      {broadsheetData.subjects.map(sub => {
+                        const score = broadsheetData.scores[s.id]?.[sub.id]
+                        return (
+                          <td key={sub.id} className={`p-2 border border-slate-300 text-center ${score && score.total > 0 ? 'font-bold' : 'text-gray-300'}`}>
+                            {score && score.total > 0 ? score.total : '-'}
+                          </td>
+                        )
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div className="p-12 text-center text-xs text-gray-400 italic">No students found in this class.</div>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+/* ============================================================================
+   TAB: CBT RESULTS (Req #3, #4, #5 - Now PDF)
    ============================================================================ */
 
 function CbtResultsTab({
-  classes, teacherSubjectIds, showToast,
+  classes, teacherSubjectIds, currentTerm, currentSession, showToast,
 }: {
   classes: ClassRow[]
   teacherSubjectIds: string[]
+  currentTerm: Term
+  currentSession: string
   showToast: (m: string, t?: Toast['tone']) => void
 }) {
   const [classId, setClassId] = useState('')
@@ -1589,38 +1810,60 @@ function CbtResultsTab({
     setAttempts((prev) => ({ ...prev, [examId]: (data || []) as Attempt[] }))
   }
 
-  function downloadExcel(exam: CbtExam, examAttempts: Attempt[]) {
+  const studentById = useMemo(() => Object.fromEntries(students.map((s) => [s.id, s])), [students])
+
+  // Req #3, #4, #5: CBT PDF Download
+  function downloadCbtPDF(exam: CbtExam, examAttempts: Attempt[]) {
     if (!examAttempts || examAttempts.length === 0) {
       showToast('No submissions to download yet.', 'warn')
       return
     }
 
-    const rows = examAttempts.map((a) => {
+    const className = classes.find(c => c.id === classId)?.name || 'Class'
+    const doc = new jsPDF('landscape')
+
+    // Header
+    doc.setFontSize(16)
+    doc.text(SCHOOL_INFO.name, 148, 15, { align: 'center' })
+    doc.setFontSize(11)
+    doc.text(`CBT Results: ${exam.title}`, 148, 22, { align: 'center' })
+    doc.text(`Class: ${className} | Subject: ${exam.subject_id} | Term: ${exam.term} | Session: ${exam.session}`, 148, 28, { align: 'center' })
+
+    // Table Data
+    const head = [['Adm No', 'Student Name', 'Status', 'Score', 'Total Marks', 'Percentage', 'Time Spent', 'Tab Switches', 'Submitted At']]
+    
+    const body = examAttempts.map((a) => {
       const s = studentById[a.student_id]
       const pct = a.total_marks ? Math.round(((a.score || 0) / a.total_marks) * 100) : 0
-      return {
-        'Admission No': s?.admission_number || '—',
-        'Student Name': s?.full_name || '—',
-        'Status': a.status.replace(/_/g, ' ').toUpperCase(),
-        'Score': a.score ?? '—',
-        'Total Marks': a.total_marks ?? '—',
-        'Percentage': `${pct}%`,
-        'Time Spent (mins)': a.duration_spent_seconds ? (a.duration_spent_seconds / 60).toFixed(1) : '—',
-        'Tab Switches': a.tab_switch_count,
-        'Submitted At': a.submitted_at ? new Date(a.submitted_at).toLocaleString() : '—'
+      return [
+        s?.admission_number || '—',
+        s?.full_name || '—',
+        a.status.replace(/_/g, ' ').toUpperCase(),
+        a.score ?? '—',
+        a.total_marks ?? '—',
+        `${pct}%`,
+        a.duration_spent_seconds ? (a.duration_spent_seconds / 60).toFixed(1) + 'm' : '—',
+        a.tab_switch_count,
+        a.submitted_at ? new Date(a.submitted_at).toLocaleDateString() : '—'
+      ]
+    })
+
+    autoTable(doc, {
+      startY: 35,
+      head: head,
+      body: body,
+      theme: 'grid',
+      headStyles: { fillColor: [74, 46, 27], fontSize: 8 },
+      bodyStyles: { fontSize: 8 },
+      styles: { cellPadding: 1.5 },
+      columnStyles: {
+        1: { cellWidth: 40 }, // Student name column wider
       }
     })
 
-    const ws = XLSX.utils.json_to_sheet(rows)
-    const wb = XLSX.utils.book_new()
-    XLSX.utils.book_append_sheet(wb, ws, 'CBT Results')
-    
-    const safeTitle = exam.title.replace(/[^A-Za-z0-9]/g, '_')
-    XLSX.writeFile(wb, `CBT_Results_${safeTitle}_${new Date().toISOString().split('T')[0]}.xlsx`)
-    showToast('Excel file downloaded.', 'info')
+    doc.save(`CBT_${exam.title.replace(/[^A-Za-z0-9]/g, '_')}.pdf`)
+    showToast('CBT Results downloaded as PDF.', 'success')
   }
-
-  const studentById = useMemo(() => Object.fromEntries(students.map((s) => [s.id, s])), [students])
 
   return (
     <div className="space-y-5">
@@ -1636,7 +1879,7 @@ function CbtResultsTab({
           <div className="flex items-end">
             <p className="text-[11px] text-gray-500">
               Only <strong>published</strong> exams for <strong>your subjects</strong> appear here.<br />
-              You can download results immediately before the admin unpublishes the exam.
+              Download results as PDF with school branding.
             </p>
           </div>
         </div>
@@ -1673,10 +1916,10 @@ function CbtResultsTab({
                         
                         {submitted > 0 && (
                           <button 
-                            onClick={() => downloadExcel(ex, list)} 
+                            onClick={() => downloadCbtPDF(ex, list)} 
                             className="ml-2 text-[10px] font-bold bg-[#4A2E1B] text-white px-3 py-1.5 rounded-lg hover:bg-black transition"
                           >
-                            📥 Download Excel
+                            📥 Download PDF
                           </button>
                         )}
 
@@ -1748,7 +1991,7 @@ function CbtResultsTab({
 }
 
 /* ============================================================================
-   TAB: NEWS
+   TAB: NEWS (Unchanged)
    ============================================================================ */
 
 function NewsTab({

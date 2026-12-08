@@ -2,7 +2,7 @@
 
 /* ============================================================================
    THE TRUSTWORTHY SCHOOLS — ADMIN CONTROL CENTER
-   v8.0 — Security Phase 1, Report Card Preview, Shared ReportCard component
+   v8.1 — Security Phase 1, Report Card Preview, Broadsheet PDF + Subject Filter
    ============================================================================ */
 
 import { useState, useEffect, useMemo, useCallback } from 'react'
@@ -30,7 +30,7 @@ const SCHOOL = {
   website: 'www.thetrustworthyschools.com',
   logo: 'https://raw.githubusercontent.com/ideolixlearninghub/Trustworthy_schoolsexam/main/The%20trustworthy%20school%20logo.jpg',
   session: '2026/2027',
-  version: '8.0',
+  version: '8.1',
 }
 
 const TERMS = ['First Term', 'Second Term', 'Third Term'] as const
@@ -358,7 +358,7 @@ async function deletePassportByUrl(url: string | null): Promise<void> {
 }
 
 /* ============================================================================
-   GLOBAL STYLES
+   GLOBAL STYLES (includes @media print for broadsheet PDF)
    ============================================================================ */
 
 function GlobalStyles() {
@@ -389,6 +389,99 @@ function GlobalStyles() {
             text-shadow: none;
           }
           .tabular-nums { font-variant-numeric: tabular-nums; }
+
+          /* ---------- BROADSHEET PRINT (Batch 1) ---------- */
+          @media screen {
+            .print-only { display: none !important; }
+          }
+          @media print {
+            @page { size: A4 landscape; margin: 8mm; }
+            body {
+              margin: 0;
+              padding: 0;
+              background: white !important;
+              -webkit-print-color-adjust: exact;
+              print-color-adjust: exact;
+            }
+            body * { visibility: hidden !important; }
+            #broadsheet-print,
+            #broadsheet-print * { visibility: visible !important; }
+
+            #broadsheet-print {
+              display: block !important;
+              position: absolute;
+              top: 0;
+              left: 0;
+              width: 100%;
+              font-family: ui-sans-serif, system-ui, sans-serif;
+              color: #1A2332;
+            }
+            #broadsheet-print .print-header {
+              display: flex;
+              align-items: center;
+              gap: 12px;
+              padding-bottom: 8px;
+              border-bottom: 2px solid #4A2E1B;
+              margin-bottom: 8px;
+            }
+            #broadsheet-print .print-header img {
+              width: 56px;
+              height: 56px;
+              object-fit: contain;
+            }
+            #broadsheet-print .print-header h1 {
+              font-size: 16px;
+              font-weight: 900;
+              text-transform: uppercase;
+              margin: 0;
+              color: #4A2E1B;
+            }
+            #broadsheet-print .print-header p {
+              font-size: 9px;
+              margin: 0;
+              color: #333;
+            }
+            #broadsheet-print .print-meta {
+              font-size: 10px;
+              margin-bottom: 8px;
+              line-height: 1.5;
+            }
+            #broadsheet-print .print-meta strong { color: #4A2E1B; }
+            #broadsheet-print table {
+              width: 100%;
+              border-collapse: collapse;
+              font-size: 9px;
+            }
+            #broadsheet-print th {
+              background: #4A2E1B !important;
+              color: white !important;
+              padding: 3px 4px;
+              border: 1px solid #4A2E1B;
+              text-align: center;
+              font-weight: 700;
+              -webkit-print-color-adjust: exact;
+              print-color-adjust: exact;
+            }
+            #broadsheet-print td {
+              padding: 2px 4px;
+              border: 1px solid #cbd5e1;
+              text-align: center;
+            }
+            #broadsheet-print td.name {
+              text-align: left;
+              font-weight: 700;
+              color: #4A2E1B;
+            }
+            #broadsheet-print tr:nth-child(even) td { background: #f8fafc; }
+            #broadsheet-print .print-footer {
+              margin-top: 10px;
+              font-size: 8px;
+              color: #64748b;
+              text-align: center;
+              font-style: italic;
+            }
+            .no-print { display: none !important; }
+          }
         `,
       }}
     />
@@ -735,6 +828,7 @@ function Icon({ name }: { name: string }) {
     case 'refresh': return <svg {...c}><path d="M4 4v6h6M20 20v-6h-6M20 8a8 8 0 0 0-14.9-4M4 16a8 8 0 0 0 14.9 4"/></svg>
     case 'lock': return <svg {...c}><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 1 1 8 0v4"/></svg>
     case 'unlock': return <svg {...c}><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.5-2"/></svg>
+    case 'print': return <svg {...c}><path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
     default: return null
   }
 }
@@ -808,14 +902,14 @@ function StudentsTab({
   })
   const [formPhoto, setFormPhoto] = useState<File | null>(null)
   const [formPhotoPreview, setFormPhotoPreview] = useState<string>('')
-  
+
   const [previewStudent, setPreviewStudent] = useState<Student | null>(null)
 
   const [q, setQ] = useState('')
   const [filterClass, setFilterClass] = useState('')
   const [saving, setSaving] = useState(false)
   const [editTarget, setEditTarget] = useState<Student | null>(null)
-  
+
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [bulkPreview, setBulkPreview] = useState<{
     valid: any[]; duplicates: string[]; errors: string[]; unmatchedClasses: string[]
@@ -944,7 +1038,7 @@ function StudentsTab({
         for (const s of toDelete) {
           if (s.passport_url) await deletePassportByUrl(s.passport_url)
         }
-        
+
         const { error } = await supabase.from('students').delete().in('id', selectedIds)
         if (error) { showToast(`Bulk delete failed: ${error.message}`, 'error'); return }
         showToast(`${selectedIds.length} student(s) removed.`, 'warn')
@@ -1404,7 +1498,7 @@ function ReportCardPreviewModal({
   const [data, setData] = useState<ReportCardData | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  
+
   const [selectedTerm, setSelectedTerm] = useState<Term>(term)
   const [selectedSession, setSelectedSession] = useState(session)
 
@@ -1413,10 +1507,10 @@ function ReportCardPreviewModal({
     ;(async () => {
       setLoading(true)
       setError(null)
-      
+
       const loaded = await loadReportCardData(student as ReportStudent, selectedTerm, selectedSession)
       if (cancelled) return
-      
+
       if (!loaded) {
         setError('Could not load report card data.')
         setData(null)
@@ -1434,15 +1528,15 @@ function ReportCardPreviewModal({
         <div className="sticky top-0 bg-white rounded-t-2xl px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 z-10 print:hidden">
           <div className="flex items-center gap-3 flex-wrap">
             <h3 className="font-bold text-[#4A2E1B] text-base">Report Card Preview</h3>
-            <select 
-              value={selectedTerm} 
+            <select
+              value={selectedTerm}
               onChange={(e) => setSelectedTerm(e.target.value as Term)}
               className="text-xs font-bold px-3 py-1.5 border border-pink-200 rounded-lg outline-none"
             >
               {TERMS.map((t) => <option key={t}>{t}</option>)}
             </select>
-            <input 
-              value={selectedSession} 
+            <input
+              value={selectedSession}
               onChange={(e) => setSelectedSession(e.target.value)}
               className="text-xs font-bold px-3 py-1.5 border border-pink-200 rounded-lg outline-none w-24"
             />
@@ -2019,12 +2113,12 @@ function ExamList({
 }) {
   const [showCreate, setShowCreate] = useState(false)
   const [form, setForm] = useState({
-    title: '', 
+    title: '',
     class_ids: [] as string[],
     subject_id: '',
-    duration_minutes: 30, 
-    session: SCHOOL.session, 
-    term: 'First Term' as Term, 
+    duration_minutes: 30,
+    session: SCHOOL.session,
+    term: 'First Term' as Term,
     status: 'draft' as 'draft' | 'published',
   })
   const [saving, setSaving] = useState(false)
@@ -2045,6 +2139,15 @@ function ExamList({
     questions.forEach((q) => m.set(q.exam_id, (m.get(q.exam_id) || 0) + q.marks))
     return m
   }, [questions])
+
+  const filtered = useMemo(() => {
+    return exams.filter((ex) => {
+      if (q && !ex.title.toLowerCase().includes(q.toLowerCase())) return false
+      if (filterClass && ex.class_id !== filterClass) return false
+      if (filterStatus && examDerivedStatus(ex) !== filterStatus) return false
+      return true
+    })
+  }, [exams, q, filterClass, filterStatus])
 
   useEffect(() => { setSelectedIds([]) }, [q, filterClass, filterStatus])
 
@@ -2071,9 +2174,9 @@ function ExamList({
 
   async function createExam(e: React.FormEvent) {
     e.preventDefault()
-    if (form.class_ids.length === 0 || !form.subject_id) { 
-      showToast('Pick at least one class and a subject.', 'error'); 
-      return 
+    if (form.class_ids.length === 0 || !form.subject_id) {
+      showToast('Pick at least one class and a subject.', 'error');
+      return
     }
     setSaving(true)
 
@@ -2125,12 +2228,12 @@ function ExamList({
           .from('cbt_exams')
           .update({ status: 'draft' })
           .eq('status', 'published')
-          
-        if (error) { 
-          showToast(`Bulk unpublish failed: ${error.message}`, 'error'); 
-          return 
+
+        if (error) {
+          showToast(`Bulk unpublish failed: ${error.message}`, 'error');
+          return
         }
-        
+
         showToast('All live exams unpublished.', 'warn')
         logAction('Bulk Unpublish', 'All live exams moved to draft')
         refresh()
@@ -2140,8 +2243,8 @@ function ExamList({
 
   function removeExam(ex: CbtExam) {
     askConfirm(
-      'Delete Exam?', 
-      `Are you sure you want to delete "${ex.title}"? Student scores will be protected and remain in the database until manually deleted from the Broadsheet tab.`, 
+      'Delete Exam?',
+      `Are you sure you want to delete "${ex.title}"? Student scores will be protected and remain in the database until manually deleted from the Broadsheet tab.`,
       async () => {
         const { error } = await supabase.from('cbt_exams').delete().eq('id', ex.id)
         if (error) { showToast(`Delete failed: ${error.message}`, 'error'); return }
@@ -2168,15 +2271,6 @@ function ExamList({
     )
   }
 
-  const filtered = useMemo(() => {
-    return exams.filter((ex) => {
-      if (q && !ex.title.toLowerCase().includes(q.toLowerCase())) return false
-      if (filterClass && ex.class_id !== filterClass) return false
-      if (filterStatus && examDerivedStatus(ex) !== filterStatus) return false
-      return true
-    })
-  }, [exams, q, filterClass, filterStatus])
-
   return (
     <div className="space-y-5">
       <div className="bg-white rounded-2xl shadow-sm ring-1 ring-slate-200 overflow-hidden">
@@ -2191,8 +2285,8 @@ function ExamList({
                 Delete Selected ({selectedIds.length})
               </button>
             )}
-            <button 
-              onClick={unpublishAllLive} 
+            <button
+              onClick={unpublishAllLive}
               className="text-xs font-bold bg-amber-600 text-white px-4 py-2.5 rounded-xl hover:bg-amber-700"
             >
               🛑 Unpublish All Live
@@ -2208,7 +2302,7 @@ function ExamList({
             <FormField label="Title" required>
               <input required value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="Mid-Term Chemistry Test" className="w-full text-sm px-3.5 py-2.5 bg-white border border-pink-200 rounded-xl outline-none text-[#1A2332]" />
             </FormField>
-            
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-bold text-[#4A2E1B] mb-1">
@@ -2396,8 +2490,8 @@ function ExamDetail({
 
   function deleteExam() {
     askConfirm(
-      'Delete Exam?', 
-      `Are you sure you want to delete "${exam.title}"? Student scores will be protected and remain in the database until manually deleted from the Broadsheet tab.`, 
+      'Delete Exam?',
+      `Are you sure you want to delete "${exam.title}"? Student scores will be protected and remain in the database until manually deleted from the Broadsheet tab.`,
       async () => {
         const { error } = await supabase.from('cbt_exams').delete().eq('id', exam.id)
         if (error) { showToast(`Delete failed: ${error.message}`, 'error'); return }
@@ -3505,7 +3599,7 @@ function TheoryMarkingPanel({
 }
 
 /* ============================================================================
-   TAB: BROADSHEET (Download + Lock + Report Card Preview)
+   TAB: BROADSHEET (Download Excel + PDF/Print + Lock + Report Card Preview)
    ============================================================================ */
 
 function BroadsheetTab({
@@ -3525,6 +3619,10 @@ function BroadsheetTab({
   const [session, setSession] = useState(SCHOOL.session)
   const [previewStudent, setPreviewStudent] = useState<Student | null>(null)
 
+  // Batch 1 — subject filter (empty = all subjects)
+  const [selectedSubjectIds, setSelectedSubjectIds] = useState<string[]>([])
+  const [subjectMenuOpen, setSubjectMenuOpen] = useState(false)
+
   const classById = useMemo(() => Object.fromEntries(classes.map((c) => [c.id, c.name])), [classes])
   const subjectById = useMemo(() => Object.fromEntries(subjects.map((s) => [s.id, s.name])), [subjects])
   const studentById = useMemo(() => Object.fromEntries(students.map((s) => [s.id, s])), [students])
@@ -3534,7 +3632,8 @@ function BroadsheetTab({
     [students, selectedClass]
   )
 
-  const filteredScores = useMemo(
+  // Base scores for class+term+session (ignores subject filter — used to build the subject picker)
+  const baseScores = useMemo(
     () => scores.filter((sc) => {
       const student = studentById[sc.student_id]
       return student?.class_id === selectedClass && sc.term === selectedTerm && sc.session === session
@@ -3542,11 +3641,29 @@ function BroadsheetTab({
     [scores, selectedClass, selectedTerm, session, studentById]
   )
 
+  // All subjects that actually have scores for this class+term+session
+  const availableSubjectIds = useMemo(() => {
+    const set = new Set<string>()
+    baseScores.forEach((s) => set.add(s.subject_id))
+    return Array.from(set).sort((a, b) =>
+      (subjectById[a] || '').localeCompare(subjectById[b] || '')
+    )
+  }, [baseScores, subjectById])
+
+  // Apply subject filter (empty selection = all subjects)
+  const filteredScores = useMemo(() => {
+    if (selectedSubjectIds.length === 0) return baseScores
+    const allow = new Set(selectedSubjectIds)
+    return baseScores.filter((s) => allow.has(s.subject_id))
+  }, [baseScores, selectedSubjectIds])
+
   const classSubjectIds = useMemo(() => {
     const set = new Set<string>()
     filteredScores.forEach((s) => set.add(s.subject_id))
-    return Array.from(set).sort()
-  }, [filteredScores])
+    return Array.from(set).sort((a, b) =>
+      (subjectById[a] || '').localeCompare(subjectById[b] || '')
+    )
+  }, [filteredScores, subjectById])
 
   const rows = useMemo(() => {
     const byStudent = new Map<string, {
@@ -3579,7 +3696,7 @@ function BroadsheetTab({
 
     const arr = Array.from(byStudent.values()).map((r) => ({
       ...r,
-      percentage: r.subjectsOffered > 0 ? (r.total / (r.subjectsOffered * 100)) * 100 : 0,
+      percentage: r.subjectsOffered > 0 ? r.total / r.subjectsOffered : 0,
     }))
 
     const sorted = [...arr].sort((a, b) => b.total - a.total)
@@ -3746,6 +3863,13 @@ function BroadsheetTab({
     logAction('Broadsheet downloaded', `${classById[selectedClass]} · ${selectedTerm}`)
   }
 
+  function printBroadsheet() {
+    if (!selectedClass || rows.length === 0) { showToast('No broadsheet data to print.', 'warn'); return }
+    logAction('Broadsheet printed', `${classById[selectedClass]} · ${selectedTerm} · ${classSubjectIds.length} subject(s)`)
+    // Slight delay so React mounts the print block before the dialog opens
+    setTimeout(() => window.print(), 50)
+  }
+
   async function publishReportCards() {
     askConfirm(
       'Publish Report Cards?',
@@ -3869,10 +3993,14 @@ function BroadsheetTab({
   return (
     <div className="space-y-5">
       <div className="bg-white rounded-2xl shadow-sm ring-1 ring-slate-200 p-5">
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div>
             <label className="block text-xs font-bold text-[#4A2E1B] mb-1">Class</label>
-            <select value={selectedClass} onChange={(e) => setSelectedClass(e.target.value)} className="w-full text-sm px-3 py-2.5 bg-white border border-pink-200 rounded-xl outline-none text-[#1A2332]">
+            <select
+              value={selectedClass}
+              onChange={(e) => { setSelectedClass(e.target.value); setSelectedSubjectIds([]) }}
+              className="w-full text-sm px-3 py-2.5 bg-white border border-pink-200 rounded-xl outline-none text-[#1A2332]"
+            >
               <option value="">-- Choose Class --</option>
               {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
@@ -3887,6 +4015,58 @@ function BroadsheetTab({
             <label className="block text-xs font-bold text-[#4A2E1B] mb-1">Session</label>
             <input value={session} onChange={(e) => setSession(e.target.value)} className="w-full text-sm px-3 py-2.5 bg-white border border-pink-200 rounded-xl outline-none text-[#1A2332]" />
           </div>
+          <div className="relative">
+            <label className="block text-xs font-bold text-[#4A2E1B] mb-1">Subjects</label>
+            <button
+              type="button"
+              onClick={() => setSubjectMenuOpen((v) => !v)}
+              disabled={!selectedClass || availableSubjectIds.length === 0}
+              className="w-full text-left text-sm px-3 py-2.5 bg-white border border-pink-200 rounded-xl outline-none text-[#1A2332] disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-between gap-2"
+            >
+              <span className="truncate">
+                {selectedSubjectIds.length === 0
+                  ? (selectedClass ? 'All Subjects' : 'Select class first')
+                  : selectedSubjectIds.length === 1
+                    ? (subjectById[selectedSubjectIds[0]] || '1 subject')
+                    : `${selectedSubjectIds.length} subjects`}
+              </span>
+              <span className="text-gray-400 shrink-0">{subjectMenuOpen ? '▲' : '▼'}</span>
+            </button>
+
+            {subjectMenuOpen && selectedClass && availableSubjectIds.length > 0 && (
+              <>
+                <div className="fixed inset-0 z-20" onClick={() => setSubjectMenuOpen(false)} />
+                <div className="absolute z-30 mt-1 w-full bg-white border border-pink-200 rounded-xl shadow-2xl max-h-64 overflow-y-auto p-2 space-y-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedSubjectIds([])}
+                    className={`w-full text-left text-[11px] font-bold px-2 py-1.5 rounded-lg hover:bg-pink-50 ${selectedSubjectIds.length === 0 ? 'text-pink-700 bg-pink-50' : 'text-gray-700'}`}
+                  >
+                    All Subjects
+                  </button>
+                  <div className="border-t border-slate-100 my-1" />
+                  {availableSubjectIds.map((sid) => {
+                    const checked = selectedSubjectIds.includes(sid)
+                    return (
+                      <label key={sid} className="flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-pink-50 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => {
+                            setSelectedSubjectIds((prev) =>
+                              prev.includes(sid) ? prev.filter((x) => x !== sid) : [...prev, sid]
+                            )
+                          }}
+                          className="w-4 h-4 rounded border-pink-300 text-pink-600 focus:ring-pink-500"
+                        />
+                        <span className="text-sm text-[#1A2332] flex-1">{subjectById[sid] || sid}</span>
+                      </label>
+                    )
+                  })}
+                </div>
+              </>
+            )}
+          </div>
         </div>
 
         <div className="flex flex-wrap gap-2 mt-4">
@@ -3899,9 +4079,14 @@ function BroadsheetTab({
           </label>
 
           {selectedClass && rows.length > 0 && (
-            <button onClick={downloadBroadsheet} className="text-xs font-bold bg-blue-600 text-white px-4 py-2.5 rounded-xl hover:bg-blue-700 inline-flex items-center gap-2">
-              <Icon name="download" /> Download Broadsheet
-            </button>
+            <>
+              <button onClick={downloadBroadsheet} className="text-xs font-bold bg-blue-600 text-white px-4 py-2.5 rounded-xl hover:bg-blue-700 inline-flex items-center gap-2">
+                <Icon name="download" /> Download Broadsheet
+              </button>
+              <button onClick={printBroadsheet} className="text-xs font-bold bg-purple-600 text-white px-4 py-2.5 rounded-xl hover:bg-purple-700 inline-flex items-center gap-2">
+                <Icon name="print" /> Download / Print PDF
+              </button>
+            </>
           )}
 
           {selectedClass && classStudents.length > 0 && (
@@ -3963,7 +4148,10 @@ function BroadsheetTab({
         <div className="bg-white rounded-2xl shadow-sm ring-1 ring-slate-200 overflow-hidden">
           <div className="px-5 py-4 border-b border-slate-100">
             <h3 className="text-sm font-bold text-[#4A2E1B]">{classById[selectedClass]} · {selectedTerm} Broadsheet</h3>
-            <p className="text-[11px] text-gray-600 mt-0.5">{rows.length} students · Class Average {classAverage}%</p>
+            <p className="text-[11px] text-gray-600 mt-0.5">
+              {rows.length} students · Class Average {classAverage}%
+              {selectedSubjectIds.length > 0 && ` · ${classSubjectIds.length} subject(s) filtered`}
+            </p>
           </div>
           {rows.length === 0 ? (
             <div className="p-12 text-center text-xs text-gray-500 italic">No students or scores yet.</div>
@@ -4044,6 +4232,80 @@ function BroadsheetTab({
           onClose={() => setPreviewStudent(null)}
         />
       )}
+
+      {/* ============================================================
+          HIDDEN PRINT BLOCK — only visible when window.print() runs.
+          Branding + scoped data per correction #3, #4, #5.
+          ============================================================ */}
+      <div id="broadsheet-print" className="print-only">
+        <div className="print-header">
+          <img src={SCHOOL.logo} alt="Logo" />
+          <div>
+            <h1>{SCHOOL.name}</h1>
+            <p>{SCHOOL.address}</p>
+            <p>{SCHOOL.phones.join(' · ')} · {SCHOOL.email} · {SCHOOL.website}</p>
+          </div>
+        </div>
+
+        <div className="print-meta">
+          <strong>Class:</strong> {classById[selectedClass] || '—'} &nbsp;·&nbsp;
+          <strong>Term:</strong> {selectedTerm} &nbsp;·&nbsp;
+          <strong>Session:</strong> {session} &nbsp;·&nbsp;
+          <strong>Subjects:</strong>{' '}
+          {selectedSubjectIds.length === 0
+            ? 'All Subjects'
+            : classSubjectIds.map((sid) => subjectById[sid] || sid).join(', ')}
+          &nbsp;·&nbsp;
+          <strong>Students:</strong> {rows.length}
+          &nbsp;·&nbsp;
+          <strong>Class Average:</strong> {classAverage}%
+        </div>
+
+        {rows.length > 0 && (
+          <table>
+            <thead>
+              <tr>
+                <th style={{ width: 28 }}>#</th>
+                <th style={{ width: 100 }}>Adm No</th>
+                <th style={{ textAlign: 'left' }}>Name</th>
+                <th style={{ width: 28 }}>Age</th>
+                <th style={{ width: 36 }}>Pos.</th>
+                {classSubjectIds.map((sid) => (
+                  <th key={sid}>{subjectById[sid] || sid}</th>
+                ))}
+                <th>Total</th>
+                <th>Avg (%)</th>
+                <th>Grade</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r, idx) => {
+                const g = gradeFromTotal(r.percentage)
+                return (
+                  <tr key={r.id}>
+                    <td>{idx + 1}</td>
+                    <td>{r.admissionNo}</td>
+                    <td className="name">{r.name}</td>
+                    <td>{r.age ?? '—'}</td>
+                    <td>{ordinal(r.rank)}</td>
+                    {classSubjectIds.map((sid) => {
+                      const s = r.subjects[sid]
+                      return <td key={sid}>{s ? s.total : '–'}</td>
+                    })}
+                    <td style={{ fontWeight: 700 }}>{r.total}</td>
+                    <td>{r.percentage.toFixed(2)}</td>
+                    <td style={{ fontWeight: 700 }}>{g.grade}</td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        )}
+
+        <div className="print-footer">
+          Generated by {SCHOOL.name} Admin Console v{SCHOOL.version} · {new Date().toLocaleString()}
+        </div>
+      </div>
     </div>
   )
 }
