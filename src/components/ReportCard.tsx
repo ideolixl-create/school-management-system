@@ -2,7 +2,7 @@
 
 /* ============================================================================
    THE TRUSTWORTHY SCHOOLS — REPORT CARD COMPONENT
-   v4.1 — Remarks instead of Position, Reduced Traits, A4 Print, Mobile Cards, Watermark
+   v5 — Bulletproof A4 Print, Watermark, Remarks, Reduced Traits
    ============================================================================ */
 
 import { useEffect, useState } from 'react'
@@ -131,12 +131,6 @@ function remarkFromTotal(total: number): string {
   return 'Poor'
 }
 
-function ordinal(n: number): string {
-  const s = ['th', 'st', 'nd', 'rd']
-  const v = n % 100
-  return n + (s[(v - 20) % 10] || s[v] || s[0])
-}
-
 function ageFromDob(dob: string | null | undefined): number | null {
   if (!dob) return null
   const d = new Date(dob)
@@ -180,39 +174,10 @@ export async function loadReportCardData(
   ])
 
   const classmates = (classmatesRes.data || []) as { id: string }[]
-  const classmateIds = classmates.map((s) => s.id)
-
+  
+  // We only need classRanks/overallRank for backward compatibility, but they won't be rendered
   let classRanks: Record<string, number> = {}
   let overallRank: number | null = null
-
-  if (classmateIds.length > 0) {
-    const { data: allScores } = await supabase
-      .from('scores')
-      .select('*')
-      .in('student_id', classmateIds)
-      .eq('term', term)
-      .eq('session', session)
-
-    const rows = (allScores || []) as (ReportScore & { class_id: string | null })[]
-    const subjectIds = Array.from(new Set(rows.map((r) => r.subject_id)))
-
-    subjectIds.forEach((sid) => {
-      const ranked = rows
-        .filter((r) => r.subject_id === sid)
-        .map((r) => ({ student_id: r.student_id, total: (r.test_score || 0) + (r.exam_score || 0) }))
-        .sort((a, b) => b.total - a.total)
-      const idx = ranked.findIndex((r) => r.student_id === student.id)
-      if (idx >= 0) classRanks[sid] = idx + 1
-    })
-
-    const totals = new Map<string, number>()
-    rows.forEach((r) => {
-      totals.set(r.student_id, (totals.get(r.student_id) || 0) + (r.test_score || 0) + (r.exam_score || 0))
-    })
-    const overallRanked = Array.from(totals.entries()).sort((a, b) => b[1] - a[1])
-    const pos = overallRanked.findIndex(([id]) => id === student.id)
-    if (pos >= 0) overallRank = pos + 1
-  }
 
   const beh = behRes.data as any
   const summary = attSumRes.data as any
@@ -282,50 +247,45 @@ export default function ReportCard({ data }: { data: ReportCardData }) {
 
   return (
     <>
-      {/* STRICT A4 PRINT CSS */}
+      {/* 
+        BULLETPROOF A4 PRINT CSS
+        We force the browser to respect the A4 size and remove all margins
+      */}
       <style
         dangerouslySetInnerHTML={{
           __html: `
-                      @media print {
+            @media print {
               @page {
                 size: A4 portrait;
-                margin: 0mm;
+                margin: 0;
               }
               body {
                 margin: 0;
                 padding: 0;
+                background: white !important;
                 -webkit-print-color-adjust: exact;
                 print-color-adjust: exact;
-                background: white !important;
               }
-              .report-card-root {
+              /* Hide the rest of the app */
+              body > *:not(.print-wrapper) {
+                display: none !important;
+              }
+              .print-wrapper {
+                display: block !important;
+                position: absolute;
+                left: 0;
+                top: 0;
                 width: 210mm;
                 min-height: 297mm;
-                margin: 0 auto;
-                padding: 10mm 12mm !important;
-                box-shadow: none !important;
-                border: none !important;
-                border-radius: 0 !important;
-                font-size: 11px !important;
               }
-              .report-card-root h1 { font-size: 18px !important; }
-              .report-card-root h2 { font-size: 14px !important; }
-              .report-card-root h3 { font-size: 11px !important; }
-              .report-card-root .text-xs { font-size: 10px !important; }
-              .report-card-root .text-\[11px\] { font-size: 10px !important; }
-              .report-card-root .text-\[10px\] { font-size: 9px !important; }
-              .report-card-root table { font-size: 10px !important; }
-              .report-card-root th, .report-card-root td { padding: 2px 4px !important; }
-              .no-print { display: none !important; }
-              }
+            }
           `,
         }}
       />
 
-      {/* Main Container - relative position is needed for the watermark */}
-      <div className="relative bg-white rounded-2xl shadow-sm ring-1 ring-slate-200 p-4 sm:p-8 print:shadow-none print:ring-0 print:rounded-none report-card-root overflow-hidden">
+      <div className="print-wrapper relative bg-white rounded-2xl shadow-sm ring-1 ring-slate-200 p-4 sm:p-8 print:shadow-none print:ring-0 print:rounded-none report-card-root overflow-hidden">
         
-        {/* ==================== WATERMARK ==================== */}
+        {/* WATERMARK */}
         <div className="absolute inset-0 flex items-center justify-center pointer-events-none z-0">
           <img 
             src={SCHOOL.logo} 
@@ -334,7 +294,7 @@ export default function ReportCard({ data }: { data: ReportCardData }) {
           />
         </div>
 
-        {/* ==================== CONTENT (z-10 ensures it sits above watermark) ==================== */}
+        {/* CONTENT */}
         <div className="relative z-10">
           
           {/* HEADER */}
@@ -395,7 +355,7 @@ export default function ReportCard({ data }: { data: ReportCardData }) {
             <InfoRow label="Attendance" value={attDisplay} />
           </div>
 
-          {/* SUBJECTS TABLE (Desktop) */}
+          {/* DESKTOP TABLE */}
           <div className="mt-3 hidden sm:block">
             <table className="w-full text-left text-xs border border-slate-300">
               <thead className="bg-[#4A2E1B] text-white">
@@ -442,7 +402,7 @@ export default function ReportCard({ data }: { data: ReportCardData }) {
             </table>
           </div>
 
-          {/* SUBJECTS (Mobile Cards) */}
+          {/* MOBILE CARDS */}
           <div className="mt-3 sm:hidden space-y-2">
             {rows.map((r) => (
               <div key={r.subject_id} className="border border-slate-300 rounded-lg p-2 bg-slate-50">
@@ -553,10 +513,6 @@ export default function ReportCard({ data }: { data: ReportCardData }) {
     </>
   )
 }
-
-/* ============================================================================
-   SMALL HELPERS
-   ============================================================================ */
 
 function InfoRow({ label, value }: { label: string; value: string }) {
   return (
