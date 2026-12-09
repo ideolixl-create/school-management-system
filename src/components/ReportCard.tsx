@@ -286,7 +286,7 @@ export default function ReportCard({ data }: { data: ReportCardData }) {
       <style
         dangerouslySetInnerHTML={{
           __html: `
-            @media print {
+                      @media print {
               @page {
                 size: A4 portrait;
                 margin: 0mm;
@@ -317,7 +317,7 @@ export default function ReportCard({ data }: { data: ReportCardData }) {
               .report-card-root table { font-size: 10px !important; }
               .report-card-root th, .report-card-root td { padding: 2px 4px !important; }
               .no-print { display: none !important; }
-            }
+              }
           `,
         }}
       />
