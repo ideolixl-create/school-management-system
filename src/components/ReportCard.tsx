@@ -2,7 +2,7 @@
 
 /* ============================================================================
    THE TRUSTWORTHY SCHOOLS — REPORT CARD COMPONENT
-   v4 — Remarks instead of Position, Reduced Traits, A4 Print, Mobile Cards
+   v4.1 — Remarks instead of Position, Reduced Traits, A4 Print, Mobile Cards, Watermark
    ============================================================================ */
 
 import { useEffect, useState } from 'react'
@@ -87,7 +87,6 @@ export type ReportCardData = {
    HELPERS
    ============================================================================ */
 
-// REDUCED AFFECTIVE TRAITS
 const AFFECTIVE_TRAITS = [
   { key: 'punctuality', label: 'Punctuality' },
   { key: 'neatness', label: 'Neatness' },
@@ -97,7 +96,6 @@ const AFFECTIVE_TRAITS = [
   { key: 'attentiveness', label: 'Attentiveness' },
 ]
 
-// REDUCED PSYCHOMOTOR SKILLS
 const PSYCHOMOTOR_SKILLS = [
   { key: 'handwriting', label: 'Handwriting' },
   { key: 'verbal_fluency', label: 'Verbal Fluency' },
@@ -125,7 +123,6 @@ function gradeFromTotal(total: number): { grade: string; tone: string } {
   return { grade: 'F9', tone: 'text-red-700' }
 }
 
-// NEW: Calculate Remark based on score
 function remarkFromTotal(total: number): string {
   if (total >= 70) return 'Excellent'
   if (total >= 60) return 'Very Good'
@@ -185,8 +182,6 @@ export async function loadReportCardData(
   const classmates = (classmatesRes.data || []) as { id: string }[]
   const classmateIds = classmates.map((s) => s.id)
 
-  // We keep these in the data object to not break existing interfaces, 
-  // but we will NOT display them in the component anymore.
   let classRanks: Record<string, number> = {}
   let overallRank: number | null = null
 
@@ -260,7 +255,7 @@ export default function ReportCard({ data }: { data: ReportCardData }) {
         total,
         grade: g.grade,
         tone: g.tone,
-        remark: rem, // <-- Using Remark now
+        remark: rem,
       }
     })
     .sort((a, b) => a.subject_name.localeCompare(b.subject_name))
@@ -327,219 +322,233 @@ export default function ReportCard({ data }: { data: ReportCardData }) {
         }}
       />
 
-      <div className="bg-white rounded-2xl shadow-sm ring-1 ring-slate-200 p-4 sm:p-8 print:shadow-none print:ring-0 print:rounded-none report-card-root">
+      {/* Main Container - relative position is needed for the watermark */}
+      <div className="relative bg-white rounded-2xl shadow-sm ring-1 ring-slate-200 p-4 sm:p-8 print:shadow-none print:ring-0 print:rounded-none report-card-root overflow-hidden">
+        
+        {/* ==================== WATERMARK ==================== */}
+        <div className="absolute inset-0 flex items-center justify-center pointer-events-none z-0">
+          <img 
+            src={SCHOOL.logo} 
+            alt="Watermark" 
+            className="w-[60%] max-w-[500px] h-auto object-contain opacity-[0.05] transform rotate-[-15deg]"
+          />
+        </div>
 
-        {/* ==================== HEADER ==================== */}
-        <div className="pb-3 border-b-2 border-[#4A2E1B]">
-          <div className="flex sm:hidden items-center justify-between gap-3 mb-2">
-            <img src={SCHOOL.logo} alt="Logo" className="w-14 h-14 object-contain shrink-0" />
-            {student.passport_url ? (
-              <img src={student.passport_url} alt={student.full_name} className="w-14 h-16 rounded-md object-cover ring-2 ring-[#4A2E1B]/30 bg-slate-100 shadow-sm shrink-0" />
-            ) : (
-              <div className="w-14 h-16 rounded-md ring-2 ring-[#4A2E1B]/30 bg-slate-50 flex flex-col items-center justify-center text-gray-400 text-[8px] font-bold text-center shrink-0">
-                <span className="text-base">👤</span>PHOTO
-              </div>
-            )}
-          </div>
-
-          <div className="hidden sm:flex items-center justify-between gap-4">
-            <div className="shrink-0">
-              <img src={SCHOOL.logo} alt="Logo" className="w-20 h-20 sm:w-24 sm:h-24 object-contain" />
-            </div>
-            <div className="text-center flex-1">
-              <h1 className="text-xl sm:text-2xl font-black text-[#4A2E1B] tracking-tight uppercase leading-tight mb-1">{SCHOOL.name}</h1>
-              <p className="text-xs sm:text-sm font-bold text-gray-800 mb-1">{SCHOOL.address}</p>
-              <p className="text-[11px] sm:text-xs font-bold text-gray-700">
-                {SCHOOL.phones.join(' · ')}<br />{SCHOOL.email} · {SCHOOL.website}
-              </p>
-            </div>
-            <div className="shrink-0">
+        {/* ==================== CONTENT (z-10 ensures it sits above watermark) ==================== */}
+        <div className="relative z-10">
+          
+          {/* HEADER */}
+          <div className="pb-3 border-b-2 border-[#4A2E1B]">
+            <div className="flex sm:hidden items-center justify-between gap-3 mb-2">
+              <img src={SCHOOL.logo} alt="Logo" className="w-14 h-14 object-contain shrink-0" />
               {student.passport_url ? (
-                <img src={student.passport_url} alt={student.full_name} className="w-20 h-24 sm:w-24 sm:h-28 rounded-md object-cover ring-2 ring-[#4A2E1B]/30 bg-slate-100 shadow-sm" />
+                <img src={student.passport_url} alt={student.full_name} className="w-14 h-16 rounded-md object-cover ring-2 ring-[#4A2E1B]/30 bg-slate-100 shadow-sm shrink-0" />
               ) : (
-                <div className="w-20 h-24 sm:w-24 sm:h-28 rounded-md ring-2 ring-[#4A2E1B]/30 bg-slate-50 flex flex-col items-center justify-center text-gray-400 text-[9px] font-bold text-center px-1">
-                  <span className="text-lg mb-1">👤</span>PASSPORT
+                <div className="w-14 h-16 rounded-md ring-2 ring-[#4A2E1B]/30 bg-slate-50 flex flex-col items-center justify-center text-gray-400 text-[8px] font-bold text-center shrink-0">
+                  <span className="text-base">👤</span>PHOTO
                 </div>
               )}
             </div>
+
+            <div className="hidden sm:flex items-center justify-between gap-4">
+              <div className="shrink-0">
+                <img src={SCHOOL.logo} alt="Logo" className="w-20 h-20 sm:w-24 sm:h-24 object-contain" />
+              </div>
+              <div className="text-center flex-1">
+                <h1 className="text-xl sm:text-2xl font-black text-[#4A2E1B] tracking-tight uppercase leading-tight mb-1">{SCHOOL.name}</h1>
+                <p className="text-xs sm:text-sm font-bold text-gray-800 mb-1">{SCHOOL.address}</p>
+                <p className="text-[11px] sm:text-xs font-bold text-gray-700">
+                  {SCHOOL.phones.join(' · ')}<br />{SCHOOL.email} · {SCHOOL.website}
+                </p>
+              </div>
+              <div className="shrink-0">
+                {student.passport_url ? (
+                  <img src={student.passport_url} alt={student.full_name} className="w-20 h-24 sm:w-24 sm:h-28 rounded-md object-cover ring-2 ring-[#4A2E1B]/30 bg-slate-100 shadow-sm" />
+                ) : (
+                  <div className="w-20 h-24 sm:w-24 sm:h-28 rounded-md ring-2 ring-[#4A2E1B]/30 bg-slate-50 flex flex-col items-center justify-center text-gray-400 text-[9px] font-bold text-center px-1">
+                    <span className="text-lg mb-1">👤</span>PASSPORT
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="sm:hidden text-center">
+              <h1 className="text-base font-black text-[#4A2E1B] tracking-tight uppercase leading-tight mb-1">{SCHOOL.name}</h1>
+              <p className="text-[10px] font-semibold text-gray-800 leading-snug mb-1">{SCHOOL.address}</p>
+              <p className="text-[10px] font-bold text-gray-700 leading-snug">{SCHOOL.phones[0]} · {SCHOOL.email}</p>
+            </div>
           </div>
 
-          <div className="sm:hidden text-center">
-            <h1 className="text-base font-black text-[#4A2E1B] tracking-tight uppercase leading-tight mb-1">{SCHOOL.name}</h1>
-            <p className="text-[10px] font-semibold text-gray-800 leading-snug mb-1">{SCHOOL.address}</p>
-            <p className="text-[10px] font-bold text-gray-700 leading-snug">{SCHOOL.phones[0]} · {SCHOOL.email}</p>
+          {/* TERM TITLE */}
+          <div className="text-center py-2">
+            <h2 className="text-sm sm:text-base font-black text-[#4A2E1B] uppercase tracking-wide">{term} Report Card</h2>
+            <p className="text-[10px] sm:text-[11px] text-gray-500">Academic Session: {session}</p>
           </div>
-        </div>
 
-        {/* TERM TITLE */}
-        <div className="text-center py-2">
-          <h2 className="text-sm sm:text-base font-black text-[#4A2E1B] uppercase tracking-wide">{term} Report Card</h2>
-          <p className="text-[10px] sm:text-[11px] text-gray-500">Academic Session: {session}</p>
-        </div>
+          {/* STUDENT INFO */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1 sm:gap-2 py-2 border-y border-slate-200 text-xs">
+            <InfoRow label="Name" value={student.full_name} />
+            <InfoRow label="Admission Number" value={student.admission_number} />
+            <InfoRow label="Class" value={className} />
+            <InfoRow label="Age" value={String(ageFromDob(student.date_of_birth) ?? '—')} />
+            <InfoRow label="Gender" value={student.gender || '—'} />
+            <InfoRow label="Attendance" value={attDisplay} />
+          </div>
 
-        {/* ==================== STUDENT INFO ==================== */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1 sm:gap-2 py-2 border-y border-slate-200 text-xs">
-          <InfoRow label="Name" value={student.full_name} />
-          <InfoRow label="Admission Number" value={student.admission_number} />
-          <InfoRow label="Class" value={className} />
-          <InfoRow label="Age" value={String(ageFromDob(student.date_of_birth) ?? '—')} />
-          <InfoRow label="Gender" value={student.gender || '—'} />
-          <InfoRow label="Attendance" value={attDisplay} />
-        </div>
-
-        {/* ==================== SUBJECTS TABLE (Desktop) ==================== */}
-        <div className="mt-3 hidden sm:block">
-          <table className="w-full text-left text-xs border border-slate-300">
-            <thead className="bg-[#4A2E1B] text-white">
-              <tr>
-                <th className="p-1.5 border border-slate-300 text-left">Subject</th>
-                <th className="p-1.5 border border-slate-300 text-center w-16">CA (40)</th>
-                <th className="p-1.5 border border-slate-300 text-center w-16">Exam (60)</th>
-                <th className="p-1.5 border border-slate-300 text-center w-16">Total</th>
-                <th className="p-1.5 border border-slate-300 text-center w-16">Grade</th>
-                <th className="p-1.5 border border-slate-300 text-center w-24">Remarks</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r, i) => (
-                <tr key={r.subject_id} className={i % 2 === 0 ? 'bg-white' : 'bg-slate-50'}>
-                  <td className="p-1.5 border border-slate-300 font-semibold text-[#4A2E1B]">{r.subject_name}</td>
-                  <td className="p-1.5 border border-slate-300 text-center">{r.ca}</td>
-                  <td className="p-1.5 border border-slate-300 text-center">{r.exam}</td>
-                  <td className="p-1.5 border border-slate-300 text-center font-bold">{r.total}</td>
-                  <td className={`p-1.5 border border-slate-300 text-center font-bold ${r.tone}`}>{r.grade}</td>
-                  <td className="p-1.5 border border-slate-300 text-center font-bold text-gray-700">
-                    {r.remark}
-                  </td>
+          {/* SUBJECTS TABLE (Desktop) */}
+          <div className="mt-3 hidden sm:block">
+            <table className="w-full text-left text-xs border border-slate-300">
+              <thead className="bg-[#4A2E1B] text-white">
+                <tr>
+                  <th className="p-1.5 border border-slate-300 text-left">Subject</th>
+                  <th className="p-1.5 border border-slate-300 text-center w-16">CA (40)</th>
+                  <th className="p-1.5 border border-slate-300 text-center w-16">Exam (60)</th>
+                  <th className="p-1.5 border border-slate-300 text-center w-16">Total</th>
+                  <th className="p-1.5 border border-slate-300 text-center w-16">Grade</th>
+                  <th className="p-1.5 border border-slate-300 text-center w-24">Remarks</th>
                 </tr>
-              ))}
-              {rows.length === 0 && <tr><td colSpan={6} className="p-4 text-center text-gray-400 italic text-xs">No scores recorded for this term.</td></tr>}
-            </tbody>
+              </thead>
+              <tbody>
+                {rows.map((r, i) => (
+                  <tr key={r.subject_id} className={i % 2 === 0 ? 'bg-white' : 'bg-slate-50'}>
+                    <td className="p-1.5 border border-slate-300 font-semibold text-[#4A2E1B]">{r.subject_name}</td>
+                    <td className="p-1.5 border border-slate-300 text-center">{r.ca}</td>
+                    <td className="p-1.5 border border-slate-300 text-center">{r.exam}</td>
+                    <td className="p-1.5 border border-slate-300 text-center font-bold">{r.total}</td>
+                    <td className={`p-1.5 border border-slate-300 text-center font-bold ${r.tone}`}>{r.grade}</td>
+                    <td className="p-1.5 border border-slate-300 text-center font-bold text-gray-700">
+                      {r.remark}
+                    </td>
+                  </tr>
+                ))}
+                {rows.length === 0 && <tr><td colSpan={6} className="p-4 text-center text-gray-400 italic text-xs">No scores recorded for this term.</td></tr>}
+              </tbody>
+              {rows.length > 0 && (
+                <tfoot className="bg-slate-100">
+                  <tr>
+                    <td className="p-1.5 border border-slate-300 font-bold">TOTAL</td>
+                    <td className="p-1.5 border border-slate-300" colSpan={2}></td>
+                    <td className="p-1.5 border border-slate-300 text-center font-black text-pink-700">{sum}</td>
+                    <td className="p-1.5 border border-slate-300" colSpan={2}></td>
+                  </tr>
+                  <tr>
+                    <td className="p-1.5 border border-slate-300 font-bold">AVERAGE</td>
+                    <td className="p-1.5 border border-slate-300" colSpan={2}></td>
+                    <td className="p-1.5 border border-slate-300 text-center font-bold text-emerald-700">{avgStr}%</td>
+                    <td className="p-1.5 border border-slate-300" colSpan={2}></td>
+                  </tr>
+                </tfoot>
+              )}
+            </table>
+          </div>
+
+          {/* SUBJECTS (Mobile Cards) */}
+          <div className="mt-3 sm:hidden space-y-2">
+            {rows.map((r) => (
+              <div key={r.subject_id} className="border border-slate-300 rounded-lg p-2 bg-slate-50">
+                <div className="flex justify-between items-center border-b border-slate-200 pb-1 mb-1">
+                  <span className="font-bold text-[11px] text-[#4A2E1B]">{r.subject_name}</span>
+                  <span className={`font-black text-xs ${r.tone}`}>{r.grade}</span>
+                </div>
+                <div className="grid grid-cols-4 gap-1 text-[10px] text-center">
+                  <div><span className="block text-gray-500 text-[8px] uppercase">CA</span>{r.ca}</div>
+                  <div><span className="block text-gray-500 text-[8px] uppercase">Exam</span>{r.exam}</div>
+                  <div><span className="block text-gray-500 text-[8px] uppercase">Total</span><span className="font-bold">{r.total}</span></div>
+                  <div><span className="block text-gray-500 text-[8px] uppercase">Remark</span><span className="font-bold">{r.remark}</span></div>
+                </div>
+              </div>
+            ))}
+            {rows.length === 0 && <p className="text-center text-gray-400 italic text-xs py-4">No scores recorded.</p>}
+            
             {rows.length > 0 && (
-              <tfoot className="bg-slate-100">
-                <tr>
-                  <td className="p-1.5 border border-slate-300 font-bold">TOTAL</td>
-                  <td className="p-1.5 border border-slate-300" colSpan={2}></td>
-                  <td className="p-1.5 border border-slate-300 text-center font-black text-pink-700">{sum}</td>
-                  <td className="p-1.5 border border-slate-300" colSpan={2}></td>
-                </tr>
-                <tr>
-                  <td className="p-1.5 border border-slate-300 font-bold">AVERAGE</td>
-                  <td className="p-1.5 border border-slate-300" colSpan={2}></td>
-                  <td className="p-1.5 border border-slate-300 text-center font-bold text-emerald-700">{avgStr}%</td>
-                  <td className="p-1.5 border border-slate-300" colSpan={2}></td>
-                </tr>
-              </tfoot>
+              <div className="border-2 border-[#4A2E1B] rounded-lg p-2 bg-slate-100">
+                <div className="grid grid-cols-2 gap-2 text-center text-[10px]">
+                  <div><span className="block text-gray-500 text-[8px] uppercase">Total Score</span><span className="font-black text-pink-700 text-xs">{sum}</span></div>
+                  <div><span className="block text-gray-500 text-[8px] uppercase">Average</span><span className="font-black text-emerald-700 text-xs">{avgStr}%</span></div>
+                </div>
+              </div>
             )}
-          </table>
-        </div>
+          </div>
 
-        {/* ==================== SUBJECTS (Mobile Cards) ==================== */}
-        <div className="mt-3 sm:hidden space-y-2">
-          {rows.map((r) => (
-            <div key={r.subject_id} className="border border-slate-300 rounded-lg p-2 bg-slate-50">
-              <div className="flex justify-between items-center border-b border-slate-200 pb-1 mb-1">
-                <span className="font-bold text-[11px] text-[#4A2E1B]">{r.subject_name}</span>
-                <span className={`font-black text-xs ${r.tone}`}>{r.grade}</span>
+          {/* BEHAVIOURAL */}
+          {behavioural && (
+            <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <h3 className="text-[11px] font-black uppercase tracking-wider text-[#4A2E1B] mb-1 border-b border-slate-200 pb-0.5">Affective Traits</h3>
+                <table className="w-full text-[10px]">
+                  <tbody>
+                    {AFFECTIVE_TRAITS.map((t) => (
+                      <tr key={t.key} className="border-b border-slate-100">
+                        <td className="py-0.5 text-gray-700">{t.label}</td>
+                        <td className="py-0.5 text-right font-bold text-[#4A2E1B]">
+                          {behavioural.affective?.[t.key] ?? '—'}
+                          {behavioural.affective?.[t.key] ? <span className="text-gray-400 font-normal ml-1">({RATING_LABELS[behavioural.affective[t.key]]})</span> : null}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
-              <div className="grid grid-cols-4 gap-1 text-[10px] text-center">
-                <div><span className="block text-gray-500 text-[8px] uppercase">CA</span>{r.ca}</div>
-                <div><span className="block text-gray-500 text-[8px] uppercase">Exam</span>{r.exam}</div>
-                <div><span className="block text-gray-500 text-[8px] uppercase">Total</span><span className="font-bold">{r.total}</span></div>
-                <div><span className="block text-gray-500 text-[8px] uppercase">Remark</span><span className="font-bold">{r.remark}</span></div>
-              </div>
-            </div>
-          ))}
-          {rows.length === 0 && <p className="text-center text-gray-400 italic text-xs py-4">No scores recorded.</p>}
-          
-          {rows.length > 0 && (
-            <div className="border-2 border-[#4A2E1B] rounded-lg p-2 bg-slate-100">
-              <div className="grid grid-cols-2 gap-2 text-center text-[10px]">
-                <div><span className="block text-gray-500 text-[8px] uppercase">Total Score</span><span className="font-black text-pink-700 text-xs">{sum}</span></div>
-                <div><span className="block text-gray-500 text-[8px] uppercase">Average</span><span className="font-black text-emerald-700 text-xs">{avgStr}%</span></div>
+              <div>
+                <h3 className="text-[11px] font-black uppercase tracking-wider text-[#4A2E1B] mb-1 border-b border-slate-200 pb-0.5">Psychomotor Skills</h3>
+                <table className="w-full text-[10px]">
+                  <tbody>
+                    {PSYCHOMOTOR_SKILLS.map((t) => (
+                      <tr key={t.key} className="border-b border-slate-100">
+                        <td className="py-0.5 text-gray-700">{t.label}</td>
+                        <td className="py-0.5 text-right font-bold text-[#4A2E1B]">
+                          {behavioural.psychomotor?.[t.key] ?? '—'}
+                          {behavioural.psychomotor?.[t.key] ? <span className="text-gray-400 font-normal ml-1">({RATING_LABELS[behavioural.psychomotor[t.key]]})</span> : null}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             </div>
           )}
-        </div>
 
-        {/* ==================== BEHAVIOURAL ==================== */}
-        {behavioural && (
-          <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {/* COMMENTS */}
+          <div className="mt-3 space-y-2">
+            {behavioural?.teacher_comment && (
+              <div>
+                <h3 className="text-[11px] font-black uppercase tracking-wider text-[#4A2E1B] mb-1 border-b border-slate-200 pb-0.5">Class Teacher's Comment</h3>
+                <p className="text-[10px] italic text-gray-700 bg-slate-50 border border-slate-200 rounded p-2">"{behavioural.teacher_comment}"</p>
+              </div>
+            )}
             <div>
-              <h3 className="text-[11px] font-black uppercase tracking-wider text-[#4A2E1B] mb-1 border-b border-slate-200 pb-0.5">Affective Traits</h3>
-              <table className="w-full text-[10px]">
-                <tbody>
-                  {AFFECTIVE_TRAITS.map((t) => (
-                    <tr key={t.key} className="border-b border-slate-100">
-                      <td className="py-0.5 text-gray-700">{t.label}</td>
-                      <td className="py-0.5 text-right font-bold text-[#4A2E1B]">
-                        {behavioural.affective?.[t.key] ?? '—'}
-                        {behavioural.affective?.[t.key] ? <span className="text-gray-400 font-normal ml-1">({RATING_LABELS[behavioural.affective[t.key]]})</span> : null}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <div>
-              <h3 className="text-[11px] font-black uppercase tracking-wider text-[#4A2E1B] mb-1 border-b border-slate-200 pb-0.5">Psychomotor Skills</h3>
-              <table className="w-full text-[10px]">
-                <tbody>
-                  {PSYCHOMOTOR_SKILLS.map((t) => (
-                    <tr key={t.key} className="border-b border-slate-100">
-                      <td className="py-0.5 text-gray-700">{t.label}</td>
-                      <td className="py-0.5 text-right font-bold text-[#4A2E1B]">
-                        {behavioural.psychomotor?.[t.key] ?? '—'}
-                        {behavioural.psychomotor?.[t.key] ? <span className="text-gray-400 font-normal ml-1">({RATING_LABELS[behavioural.psychomotor[t.key]]})</span> : null}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <h3 className="text-[11px] font-black uppercase tracking-wider text-[#4A2E1B] mb-1 border-b border-slate-200 pb-0.5">Principal's Remark</h3>
+              <p className="text-[10px] italic text-gray-700 bg-slate-50 border border-slate-200 rounded p-2">{principalRemark}</p>
             </div>
           </div>
-        )}
 
-        {/* ==================== COMMENTS ==================== */}
-        <div className="mt-3 space-y-2">
-          {behavioural?.teacher_comment && (
-            <div>
-              <h3 className="text-[11px] font-black uppercase tracking-wider text-[#4A2E1B] mb-1 border-b border-slate-200 pb-0.5">Class Teacher's Comment</h3>
-              <p className="text-[10px] italic text-gray-700 bg-slate-50 border border-slate-200 rounded p-2">"{behavioural.teacher_comment}"</p>
+          {/* FOOTER */}
+          <div className="mt-6 pt-4 border-t-2 border-dashed border-slate-300">
+            <div className="hidden sm:flex items-end justify-between px-4 sm:px-12">
+              <div className="text-center w-56 pb-2">
+                <p className="text-sm font-black text-gray-900 border-b border-black pb-1 mb-1">{PROPRIETOR_NAME}</p>
+                <p className="text-xs font-bold text-[#4A2E1B] uppercase tracking-wider">Proprietress</p>
+              </div>
+              <div className="relative w-28 h-28 flex items-center justify-center">
+                <img src={SCHOOL_STAMP_URL} alt="School Stamp" className="stamp-img absolute inset-0 w-full h-full object-contain" onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none' }} />
+                <img src={PROPRIETOR_SIGNATURE_URL} alt="Proprietor's Signature" className="signature-img relative z-10 max-h-16 max-w-[100px] object-contain" onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none' }} />
+              </div>
             </div>
-          )}
-          <div>
-            <h3 className="text-[11px] font-black uppercase tracking-wider text-[#4A2E1B] mb-1 border-b border-slate-200 pb-0.5">Principal's Remark</h3>
-            <p className="text-[10px] italic text-gray-700 bg-slate-50 border border-slate-200 rounded p-2">{principalRemark}</p>
+
+            <div className="sm:hidden flex flex-col items-center gap-3">
+              <div className="text-center w-48">
+                <p className="text-xs font-black text-gray-900 border-b border-black pb-1 mb-1">{PROPRIETOR_NAME}</p>
+                <p className="text-[10px] font-bold text-[#4A2E1B] uppercase tracking-wider">Proprietress</p>
+              </div>
+              <div className="relative w-20 h-20 flex items-center justify-center">
+                <img src={SCHOOL_STAMP_URL} alt="School Stamp" className="stamp-img absolute inset-0 w-full h-full object-contain" onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none' }} />
+                <img src={PROPRIETOR_SIGNATURE_URL} alt="Proprietor's Signature" className="signature-img relative z-10 max-h-12 max-w-[80px] object-contain" onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none' }} />
+              </div>
+            </div>
           </div>
+
+          <p className="text-[9px] text-center text-gray-400 mt-3 italic">Generated by The Trustworthy Schools Portal · {new Date().toLocaleDateString()}</p>
         </div>
-
-        {/* ==================== FOOTER ==================== */}
-        <div className="mt-6 pt-4 border-t-2 border-dashed border-slate-300">
-          <div className="hidden sm:flex items-end justify-between px-4 sm:px-12">
-            <div className="text-center w-56 pb-2">
-              <p className="text-sm font-black text-gray-900 border-b border-black pb-1 mb-1">{PROPRIETOR_NAME}</p>
-              <p className="text-xs font-bold text-[#4A2E1B] uppercase tracking-wider">Proprietress</p>
-            </div>
-            <div className="relative w-28 h-28 flex items-center justify-center">
-              <img src={SCHOOL_STAMP_URL} alt="School Stamp" className="stamp-img absolute inset-0 w-full h-full object-contain" onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none' }} />
-              <img src={PROPRIETOR_SIGNATURE_URL} alt="Proprietor's Signature" className="signature-img relative z-10 max-h-16 max-w-[100px] object-contain" onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none' }} />
-            </div>
-          </div>
-
-          <div className="sm:hidden flex flex-col items-center gap-3">
-            <div className="text-center w-48">
-              <p className="text-xs font-black text-gray-900 border-b border-black pb-1 mb-1">{PROPRIETOR_NAME}</p>
-              <p className="text-[10px] font-bold text-[#4A2E1B] uppercase tracking-wider">Proprietress</p>
-            </div>
-            <div className="relative w-20 h-20 flex items-center justify-center">
-              <img src={SCHOOL_STAMP_URL} alt="School Stamp" className="stamp-img absolute inset-0 w-full h-full object-contain" onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none' }} />
-              <img src={PROPRIETOR_SIGNATURE_URL} alt="Proprietor's Signature" className="signature-img relative z-10 max-h-12 max-w-[80px] object-contain" onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none' }} />
-            </div>
-          </div>
-        </div>
-
-        <p className="text-[9px] text-center text-gray-400 mt-3 italic">Generated by The Trustworthy Schools Portal · {new Date().toLocaleDateString()}</p>
       </div>
     </>
   )
