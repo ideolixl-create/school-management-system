@@ -1522,21 +1522,22 @@ function ReportCardPreviewModal({
     return () => { cancelled = true }
   }, [student, selectedTerm, selectedSession])
 
-  return (
-    <div className="fixed inset-0 z-[150] bg-black/60 backdrop-blur-sm flex items-start justify-center p-4 sm:p-6 overflow-y-auto">
-      <div className="bg-slate-100 rounded-2xl shadow-2xl w-full max-w-4xl my-6">
-        <div className="sticky top-0 bg-white rounded-t-2xl px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 z-10 print:hidden">
+   return (
+    <div className="fixed inset-0 z-[150] bg-black/60 backdrop-blur-sm flex items-start justify-center p-4 sm:p-6 overflow-y-auto print:bg-white print:p-0 print:static print:inset-auto">
+      <div className="bg-slate-100 rounded-2xl shadow-2xl w-full max-w-4xl my-6 print:shadow-none print:rounded-none print:bg-white print:my-0 print:w-full print:max-w-none">
+        {/* Header - hidden in print */}
+        <div className="sticky top-0 bg-white rounded-t-2xl px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 z-10 print:hidden no-print">
           <div className="flex items-center gap-3 flex-wrap">
             <h3 className="font-bold text-[#4A2E1B] text-base">Report Card Preview</h3>
-            <select
-              value={selectedTerm}
+            <select 
+              value={selectedTerm} 
               onChange={(e) => setSelectedTerm(e.target.value as Term)}
               className="text-xs font-bold px-3 py-1.5 border border-pink-200 rounded-lg outline-none"
             >
               {TERMS.map((t) => <option key={t}>{t}</option>)}
             </select>
-            <input
-              value={selectedSession}
+            <input 
+              value={selectedSession} 
               onChange={(e) => setSelectedSession(e.target.value)}
               className="text-xs font-bold px-3 py-1.5 border border-pink-200 rounded-lg outline-none w-24"
             />
@@ -1552,6 +1553,7 @@ function ReportCardPreviewModal({
           </div>
         </div>
 
+        {/* Content area - this is what gets printed */}
         <div className="p-4 sm:p-6 bg-slate-100 rounded-b-2xl print:p-0 print:bg-white">
           {loading ? (
             <div className="text-center py-20 text-sm text-gray-500 italic bg-white rounded-2xl">Loading report card…</div>
