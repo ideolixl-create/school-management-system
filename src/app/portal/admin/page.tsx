@@ -1498,7 +1498,7 @@ function ReportCardPreviewModal({
   const [data, setData] = useState<ReportCardData | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-
+  
   const [selectedTerm, setSelectedTerm] = useState<Term>(term)
   const [selectedSession, setSelectedSession] = useState(session)
 
@@ -1507,10 +1507,10 @@ function ReportCardPreviewModal({
     ;(async () => {
       setLoading(true)
       setError(null)
-
+      
       const loaded = await loadReportCardData(student as ReportStudent, selectedTerm, selectedSession)
       if (cancelled) return
-
+      
       if (!loaded) {
         setError('Could not load report card data.')
         setData(null)
@@ -1522,11 +1522,65 @@ function ReportCardPreviewModal({
     return () => { cancelled = true }
   }, [student, selectedTerm, selectedSession])
 
-   return (
-    <div className="fixed inset-0 z-[150] bg-black/60 backdrop-blur-sm flex items-start justify-center p-4 sm:p-6 overflow-y-auto print:bg-white print:p-0 print:static print:inset-auto">
-      <div className="bg-slate-100 rounded-2xl shadow-2xl w-full max-w-4xl my-6 print:shadow-none print:rounded-none print:bg-white print:my-0 print:w-full print:max-w-none">
-        {/* Header - hidden in print */}
-        <div className="sticky top-0 bg-white rounded-t-2xl px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 z-10 print:hidden no-print">
+  // NEW: Print function using a hidden iframe to guarantee a clean A4 page
+  const handlePrint = () => {
+    const printArea = document.getElementById('report-card-print-area')
+    if (!printArea) return
+
+    const iframe = document.createElement('iframe')
+    iframe.style.position = 'absolute'
+    iframe.style.width = '0px'
+    iframe.style.height = '0px'
+    iframe.style.border = 'none'
+    document.body.appendChild(iframe)
+
+    const doc = iframe.contentWindow?.document
+    if (!doc) return
+
+    // We inject the report card HTML and the required Tailwind CSS into the iframe
+    doc.open()
+    doc.write(`
+      <html>
+        <head>
+          <title>Report Card</title>
+          <script src="https://cdn.tailwindcss.com"></script>
+          <style>
+            @page { size: A4 portrait; margin: 0; }
+            body { margin: 0; padding: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; background: white; }
+            .report-card-root { width: 210mm; min-height: 297mm; margin: 0 auto; padding: 10mm 12mm !important; box-shadow: none !important; border: none !important; border-radius: 0 !important; font-size: 11px !important; }
+            .report-card-root h1 { font-size: 18px !important; }
+            .report-card-root h2 { font-size: 14px !important; }
+            .report-card-root h3 { font-size: 11px !important; }
+            .report-card-root .text-xs { font-size: 10px !important; }
+            .report-card-root .text-\\[11px\\] { font-size: 10px !important; }
+            .report-card-root .text-\\[10px\\] { font-size: 9px !important; }
+            .report-card-root table { font-size: 10px !important; }
+            .report-card-root th, .report-card-root td { padding: 2px 4px !important; }
+          </style>
+        </head>
+        <body>
+          ${printArea.innerHTML}
+        </body>
+      </html>
+    `)
+    doc.close()
+
+    // Wait for images (logo, passport, stamp) to load, then print
+    setTimeout(() => {
+      iframe.contentWindow?.focus()
+      iframe.contentWindow?.print()
+      
+      // Clean up the iframe after printing
+      setTimeout(() => {
+        document.body.removeChild(iframe)
+      }, 1000)
+    }, 1500) // 1.5 seconds delay to ensure Tailwind and images load
+  }
+
+  return (
+    <div className="fixed inset-0 z-[150] bg-black/60 backdrop-blur-sm flex items-start justify-center p-4 sm:p-6 overflow-y-auto print:hidden">
+      <div className="bg-slate-100 rounded-2xl shadow-2xl w-full max-w-4xl my-6">
+        <div className="sticky top-0 bg-white rounded-t-2xl px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 z-10">
           <div className="flex items-center gap-3 flex-wrap">
             <h3 className="font-bold text-[#4A2E1B] text-base">Report Card Preview</h3>
             <select 
@@ -1544,7 +1598,7 @@ function ReportCardPreviewModal({
           </div>
           <div className="flex items-center gap-2">
             <button
-              onClick={() => window.print()}
+              onClick={handlePrint}
               className="text-xs font-bold bg-purple-600 text-white px-4 py-2 rounded-xl hover:bg-purple-700"
             >
               🖨️ Download / Print PDF
@@ -1553,14 +1607,14 @@ function ReportCardPreviewModal({
           </div>
         </div>
 
-        {/* Content area - this is what gets printed */}
-        <div className="p-4 sm:p-6 bg-slate-100 rounded-b-2xl print:p-0 print:bg-white">
+        <div className="p-4 sm:p-6 bg-slate-100 rounded-b-2xl">
           {loading ? (
             <div className="text-center py-20 text-sm text-gray-500 italic bg-white rounded-2xl">Loading report card…</div>
           ) : error ? (
             <div className="text-center py-20 bg-red-50 text-red-700 text-sm font-bold rounded-2xl">{error}</div>
           ) : data ? (
-            <div id="print-area">
+            /* This ID is used by the iframe script above to grab the HTML */
+            <div id="report-card-print-area">
               <ReportCard data={data} />
             </div>
           ) : null}
