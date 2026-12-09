@@ -511,7 +511,7 @@ function ReportCardTab({
           <div className="text-center py-20 text-sm text-gray-500 italic">Loading report card…</div>
         ) : reportData ? (
           /* Passed the showPosition prop here */
-          <ReportCard data={reportData} showPosition={showPosition} />
+          <ReportCard data={reportData} />
         ) : (
           <div className="text-center py-20 text-sm text-gray-500 italic">Failed to load report card data.</div>
         )}
