@@ -2,7 +2,7 @@
 
 /* ============================================================================
    THE TRUSTWORTHY SCHOOLS — REPORT CARD COMPONENT
-   v5 — Bulletproof A4 Print, Watermark, Remarks, Reduced Traits
+   v5.1 — Bulletproof A4 Print, CSS Background Watermark, Remarks
    ============================================================================ */
 
 import { useEffect, useState } from 'react'
@@ -175,7 +175,6 @@ export async function loadReportCardData(
 
   const classmates = (classmatesRes.data || []) as { id: string }[]
   
-  // We only need classRanks/overallRank for backward compatibility, but they won't be rendered
   let classRanks: Record<string, number> = {}
   let overallRank: number | null = null
 
@@ -245,12 +244,20 @@ export default function ReportCard({ data }: { data: ReportCardData }) {
 
   const principalRemark = getPrincipalRemark(avg)
 
+  // We use a CSS background image for the watermark so it reliably prints
+  const watermarkStyle = {
+    backgroundImage: `url('${SCHOOL.logo}')`,
+    backgroundSize: '50%',
+    backgroundPosition: 'center',
+    backgroundRepeat: 'no-repeat',
+    opacity: 0.05,
+    WebkitPrintColorAdjust: 'exact',
+    printColorAdjust: 'exact',
+  } as React.CSSProperties
+
   return (
     <>
-      {/* 
-        BULLETPROOF A4 PRINT CSS
-        We force the browser to respect the A4 size and remove all margins
-      */}
+      {/* A4 PRINT CSS */}
       <style
         dangerouslySetInnerHTML={{
           __html: `
@@ -266,7 +273,6 @@ export default function ReportCard({ data }: { data: ReportCardData }) {
                 -webkit-print-color-adjust: exact;
                 print-color-adjust: exact;
               }
-              /* Hide the rest of the app */
               body > *:not(.print-wrapper) {
                 display: none !important;
               }
@@ -285,16 +291,13 @@ export default function ReportCard({ data }: { data: ReportCardData }) {
 
       <div className="print-wrapper relative bg-white rounded-2xl shadow-sm ring-1 ring-slate-200 p-4 sm:p-8 print:shadow-none print:ring-0 print:rounded-none report-card-root overflow-hidden">
         
-        {/* WATERMARK */}
-        <div className="absolute inset-0 flex items-center justify-center pointer-events-none z-0">
-          <img 
-            src={SCHOOL.logo} 
-            alt="Watermark" 
-            className="w-[60%] max-w-[500px] h-auto object-contain opacity-[0.05] transform rotate-[-15deg]"
-          />
-        </div>
+        {/* ==================== WATERMARK (CSS Background) ==================== */}
+        <div 
+          className="absolute inset-0 pointer-events-none z-0" 
+          style={watermarkStyle}
+        />
 
-        {/* CONTENT */}
+        {/* ==================== CONTENT ==================== */}
         <div className="relative z-10">
           
           {/* HEADER */}
@@ -513,6 +516,10 @@ export default function ReportCard({ data }: { data: ReportCardData }) {
     </>
   )
 }
+
+/* ============================================================================
+   SMALL HELPERS
+   ============================================================================ */
 
 function InfoRow({ label, value }: { label: string; value: string }) {
   return (
