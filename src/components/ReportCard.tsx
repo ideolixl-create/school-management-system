@@ -2,7 +2,7 @@
 
 /* ============================================================================
    THE TRUSTWORTHY SCHOOLS — REPORT CARD COMPONENT
-   v3 — Strict A4 Print, Card-based Mobile View, Single Page
+   v4 — Remarks instead of Position, Reduced Traits, A4 Print, Mobile Cards
    ============================================================================ */
 
 import { useEffect, useState } from 'react'
@@ -87,26 +87,22 @@ export type ReportCardData = {
    HELPERS
    ============================================================================ */
 
+// REDUCED AFFECTIVE TRAITS
 const AFFECTIVE_TRAITS = [
   { key: 'punctuality', label: 'Punctuality' },
   { key: 'neatness', label: 'Neatness' },
   { key: 'politeness', label: 'Politeness' },
   { key: 'honesty', label: 'Honesty' },
-  { key: 'cooperation', label: 'Cooperation with Others' },
+  { key: 'cooperation', label: 'Cooperation' },
   { key: 'attentiveness', label: 'Attentiveness' },
-  { key: 'obedience', label: 'Obedience' },
-  { key: 'self_control', label: 'Self Control' },
-  { key: 'leadership', label: 'Leadership' },
-  { key: 'attitude_to_work', label: 'Attitude to Work' },
 ]
 
+// REDUCED PSYCHOMOTOR SKILLS
 const PSYCHOMOTOR_SKILLS = [
   { key: 'handwriting', label: 'Handwriting' },
   { key: 'verbal_fluency', label: 'Verbal Fluency' },
-  { key: 'sports_games', label: 'Sports & Games' },
-  { key: 'drawing_painting', label: 'Drawing & Painting' },
+  { key: 'sports_games', label: 'Sports' },
   { key: 'handling_tools', label: 'Handling Tools' },
-  { key: 'musical_skills', label: 'Musical Skills' },
 ]
 
 const RATING_LABELS: Record<number, string> = {
@@ -127,6 +123,15 @@ function gradeFromTotal(total: number): { grade: string; tone: string } {
   if (total >= 40) return { grade: 'D7', tone: 'text-amber-700' }
   if (total >= 35) return { grade: 'E8', tone: 'text-amber-700' }
   return { grade: 'F9', tone: 'text-red-700' }
+}
+
+// NEW: Calculate Remark based on score
+function remarkFromTotal(total: number): string {
+  if (total >= 70) return 'Excellent'
+  if (total >= 60) return 'Very Good'
+  if (total >= 50) return 'Good'
+  if (total >= 40) return 'Fair'
+  return 'Poor'
 }
 
 function ordinal(n: number): string {
@@ -180,6 +185,8 @@ export async function loadReportCardData(
   const classmates = (classmatesRes.data || []) as { id: string }[]
   const classmateIds = classmates.map((s) => s.id)
 
+  // We keep these in the data object to not break existing interfaces, 
+  // but we will NOT display them in the component anymore.
   let classRanks: Record<string, number> = {}
   let overallRank: number | null = null
 
@@ -235,13 +242,7 @@ export async function loadReportCardData(
    COMPONENT
    ============================================================================ */
 
-export default function ReportCard({ 
-  data, 
-  showPosition = true 
-}: { 
-  data: ReportCardData
-  showPosition?: boolean 
-}) {
+export default function ReportCard({ data }: { data: ReportCardData }) {
   const { student, className, term, session, subjects, scores, behavioural } = data
 
   const subjectById = Object.fromEntries(subjects.map((s) => [s.id, s.name]))
@@ -250,6 +251,7 @@ export default function ReportCard({
     .map((sc) => {
       const total = (sc.test_score || 0) + (sc.exam_score || 0)
       const g = gradeFromTotal(total)
+      const rem = remarkFromTotal(total)
       return {
         subject_id: sc.subject_id,
         subject_name: subjectById[sc.subject_id] || '—',
@@ -258,7 +260,7 @@ export default function ReportCard({
         total,
         grade: g.grade,
         tone: g.tone,
-        position: data.classRanks[sc.subject_id] ?? null,
+        remark: rem, // <-- Using Remark now
       }
     })
     .sort((a, b) => a.subject_name.localeCompare(b.subject_name))
@@ -319,8 +321,6 @@ export default function ReportCard({
               .report-card-root .text-\[10px\] { font-size: 9px !important; }
               .report-card-root table { font-size: 10px !important; }
               .report-card-root th, .report-card-root td { padding: 2px 4px !important; }
-              
-              /* Hide UI elements not needed in print */
               .no-print { display: none !important; }
             }
           `,
@@ -331,7 +331,6 @@ export default function ReportCard({
 
         {/* ==================== HEADER ==================== */}
         <div className="pb-3 border-b-2 border-[#4A2E1B]">
-          {/* Mobile-only: logo + passport side-by-side */}
           <div className="flex sm:hidden items-center justify-between gap-3 mb-2">
             <img src={SCHOOL.logo} alt="Logo" className="w-14 h-14 object-contain shrink-0" />
             {student.passport_url ? (
@@ -343,7 +342,6 @@ export default function ReportCard({
             )}
           </div>
 
-          {/* Desktop: 3 columns */}
           <div className="hidden sm:flex items-center justify-between gap-4">
             <div className="shrink-0">
               <img src={SCHOOL.logo} alt="Logo" className="w-20 h-20 sm:w-24 sm:h-24 object-contain" />
@@ -366,7 +364,6 @@ export default function ReportCard({
             </div>
           </div>
 
-          {/* Mobile-only: school name */}
           <div className="sm:hidden text-center">
             <h1 className="text-base font-black text-[#4A2E1B] tracking-tight uppercase leading-tight mb-1">{SCHOOL.name}</h1>
             <p className="text-[10px] font-semibold text-gray-800 leading-snug mb-1">{SCHOOL.address}</p>
@@ -400,7 +397,7 @@ export default function ReportCard({
                 <th className="p-1.5 border border-slate-300 text-center w-16">Exam (60)</th>
                 <th className="p-1.5 border border-slate-300 text-center w-16">Total</th>
                 <th className="p-1.5 border border-slate-300 text-center w-16">Grade</th>
-                <th className="p-1.5 border border-slate-300 text-center w-20">Position</th>
+                <th className="p-1.5 border border-slate-300 text-center w-24">Remarks</th>
               </tr>
             </thead>
             <tbody>
@@ -412,7 +409,7 @@ export default function ReportCard({
                   <td className="p-1.5 border border-slate-300 text-center font-bold">{r.total}</td>
                   <td className={`p-1.5 border border-slate-300 text-center font-bold ${r.tone}`}>{r.grade}</td>
                   <td className="p-1.5 border border-slate-300 text-center font-bold text-gray-700">
-                    {r.position ? ordinal(r.position) : '—'}
+                    {r.remark}
                   </td>
                 </tr>
               ))}
@@ -432,14 +429,6 @@ export default function ReportCard({
                   <td className="p-1.5 border border-slate-300 text-center font-bold text-emerald-700">{avgStr}%</td>
                   <td className="p-1.5 border border-slate-300" colSpan={2}></td>
                 </tr>
-                {showPosition && data.overallRank && (
-                  <tr>
-                    <td className="p-1.5 border border-slate-300 font-bold">POSITION IN CLASS</td>
-                    <td className="p-1.5 border border-slate-300 text-center font-bold text-[#4A2E1B]" colSpan={5}>
-                      {ordinal(data.overallRank)} out of {data.totalStudentsInClass}
-                    </td>
-                  </tr>
-                )}
               </tfoot>
             )}
           </table>
@@ -457,7 +446,7 @@ export default function ReportCard({
                 <div><span className="block text-gray-500 text-[8px] uppercase">CA</span>{r.ca}</div>
                 <div><span className="block text-gray-500 text-[8px] uppercase">Exam</span>{r.exam}</div>
                 <div><span className="block text-gray-500 text-[8px] uppercase">Total</span><span className="font-bold">{r.total}</span></div>
-                <div><span className="block text-gray-500 text-[8px] uppercase">Pos</span>{r.position ? ordinal(r.position) : '—'}</div>
+                <div><span className="block text-gray-500 text-[8px] uppercase">Remark</span><span className="font-bold">{r.remark}</span></div>
               </div>
             </div>
           ))}
@@ -469,12 +458,6 @@ export default function ReportCard({
                 <div><span className="block text-gray-500 text-[8px] uppercase">Total Score</span><span className="font-black text-pink-700 text-xs">{sum}</span></div>
                 <div><span className="block text-gray-500 text-[8px] uppercase">Average</span><span className="font-black text-emerald-700 text-xs">{avgStr}%</span></div>
               </div>
-              {showPosition && data.overallRank && (
-                <div className="mt-1 pt-1 border-t border-slate-300 text-center text-[10px]">
-                  <span className="text-gray-500 uppercase text-[8px]">Position in Class: </span>
-                  <span className="font-bold text-[#4A2E1B]">{ordinal(data.overallRank)} of {data.totalStudentsInClass}</span>
-                </div>
-              )}
             </div>
           )}
         </div>
@@ -533,7 +516,6 @@ export default function ReportCard({
 
         {/* ==================== FOOTER ==================== */}
         <div className="mt-6 pt-4 border-t-2 border-dashed border-slate-300">
-          {/* Desktop footer */}
           <div className="hidden sm:flex items-end justify-between px-4 sm:px-12">
             <div className="text-center w-56 pb-2">
               <p className="text-sm font-black text-gray-900 border-b border-black pb-1 mb-1">{PROPRIETOR_NAME}</p>
@@ -545,7 +527,6 @@ export default function ReportCard({
             </div>
           </div>
 
-          {/* Mobile footer */}
           <div className="sm:hidden flex flex-col items-center gap-3">
             <div className="text-center w-48">
               <p className="text-xs font-black text-gray-900 border-b border-black pb-1 mb-1">{PROPRIETOR_NAME}</p>
