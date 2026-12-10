@@ -3675,79 +3675,80 @@ function BroadsheetTab({
   const [session, setSession] = useState(SCHOOL.session)
   const [previewStudent, setPreviewStudent] = useState<Student | null>(null)
 
-  // Batch 1 — subject filter (empty = all subjects)
+  // Subject filter
   const [selectedSubjectIds, setSelectedSubjectIds] = useState<string[]>([])
   const [subjectMenuOpen, setSubjectMenuOpen] = useState(false)
 
   const classById = useMemo(() => Object.fromEntries(classes.map((c) => [c.id, c.name])), [classes])
   const subjectById = useMemo(() => Object.fromEntries(subjects.map((s) => [s.id, s.name])), [subjects])
-  const studentById = useMemo(() => Object.fromEntries(students.map((s) => [s.id, s])), [students])
 
   const classStudents = useMemo(
-    () => students.filter((s) => s.class_id === selectedClass),
+    () => students.filter((s) => s.class_id === selectedClass).sort((a, b) => a.full_name.localeCompare(b.full_name)),
     [students, selectedClass]
   )
 
-  // Base scores for class+term+session (ignores subject filter — used to build the subject picker)
-  const baseScores = useMemo(
-    () => scores.filter((sc) => {
-      const student = studentById[sc.student_id]
+  // Filter scores for the selected class, term, and session
+  const classScores = useMemo(() => {
+    if (!selectedClass) return []
+    return scores.filter((sc) => {
+      // We find the student to ensure they belong to this class
+      const student = students.find(s => s.id === sc.student_id)
       return student?.class_id === selectedClass && sc.term === selectedTerm && sc.session === session
-    }),
-    [scores, selectedClass, selectedTerm, session, studentById]
-  )
+    })
+  }, [scores, students, selectedClass, selectedTerm, session])
 
-  // All subjects that actually have scores for this class+term+session
+  // Available subjects that actually have scores for this class
   const availableSubjectIds = useMemo(() => {
     const set = new Set<string>()
-    baseScores.forEach((s) => set.add(s.subject_id))
-    return Array.from(set).sort((a, b) =>
-      (subjectById[a] || '').localeCompare(subjectById[b] || '')
-    )
-  }, [baseScores, subjectById])
+    classScores.forEach((s) => set.add(s.subject_id))
+    return Array.from(set).sort((a, b) => (subjectById[a] || '').localeCompare(subjectById[b] || ''))
+  }, [classScores, subjectById])
 
-  // Apply subject filter (empty selection = all subjects)
+  // Apply subject filter
   const filteredScores = useMemo(() => {
-    if (selectedSubjectIds.length === 0) return baseScores
+    if (selectedSubjectIds.length === 0) return classScores
     const allow = new Set(selectedSubjectIds)
-    return baseScores.filter((s) => allow.has(s.subject_id))
-  }, [baseScores, selectedSubjectIds])
+    return classScores.filter((s) => allow.has(s.subject_id))
+  }, [classScores, selectedSubjectIds])
 
-  const classSubjectIds = useMemo(() => {
-    const set = new Set<string>()
-    filteredScores.forEach((s) => set.add(s.subject_id))
-    return Array.from(set).sort((a, b) =>
-      (subjectById[a] || '').localeCompare(subjectById[b] || '')
-    )
-  }, [filteredScores, subjectById])
+  const displaySubjectIds = useMemo(() => {
+    if (selectedSubjectIds.length > 0) {
+       return Array.from(new Set(filteredScores.map(s => s.subject_id))).sort()
+    }
+    return availableSubjectIds
+  }, [filteredScores, selectedSubjectIds, availableSubjectIds])
 
-  // --- BULLETPROOF ROWS CALCULATION ---
+  // --- SAFE ROW CALCULATION ---
   const rows = useMemo(() => {
-    // 1. Create a map of all students in the class
+    // 1. Create a map with EVERY student in the class
     const studentMap = new Map<string, {
       id: string; name: string; admissionNo: string; age: number | null; passport: string | null
-      subjects: Record<string, { test: number | null; exam: number | null; total: number }>
+      subjects: Record<string, { total: number }>
       total: number; subjectsOffered: number; percentage: number
     }>()
 
     classStudents.forEach((st) => {
       studentMap.set(st.id, {
-        id: st.id, name: st.full_name, admissionNo: st.admission_number,
-        age: ageFromDob(st.date_of_birth), passport: st.passport_url,
-        subjects: {}, total: 0, subjectsOffered: 0, percentage: 0,
+        id: st.id, 
+        name: st.full_name, 
+        admissionNo: st.admission_number,
+        age: ageFromDob(st.date_of_birth), 
+        passport: st.passport_url,
+        subjects: {}, 
+        total: 0, 
+        subjectsOffered: 0, 
+        percentage: 0,
       })
     })
 
-    // 2. Map the scores to the correct student
+    // 2. Attach the scores to the correct student
     filteredScores.forEach((sc) => {
       const student = studentMap.get(sc.student_id)
       if (student) {
         const total = (sc.test_score || 0) + (sc.exam_score || 0)
-        student.subjects[sc.subject_id] = {
-          test: sc.test_score,
-          exam: sc.exam_score,
-          total: total,
-        }
+        student.subjects[sc.subject_id] = { total }
+        
+        // Only count towards average if they actually have a score
         if (sc.test_score !== null || sc.exam_score !== null) {
           student.total += total
           student.subjectsOffered++
@@ -3755,17 +3756,18 @@ function BroadsheetTab({
       }
     })
 
-    // 3. Calculate percentage
+    // 3. Calculate percentages
     const arr = Array.from(studentMap.values()).map((r) => ({
       ...r,
       percentage: r.subjectsOffered > 0 ? r.total / r.subjectsOffered : 0,
     }))
 
-    // 4. Sort by total to assign ranks
+    // 4. Sort by total descending to assign ranks
     const sorted = [...arr].sort((a, b) => b.total - a.total)
     const rankMap: Record<string, number> = {}
     let lastTotal = -1
     let lastRank = 0
+    
     sorted.forEach((s, i) => {
       if (s.total === lastTotal) {
         rankMap[s.id] = lastRank
@@ -3863,135 +3865,33 @@ function BroadsheetTab({
     })
   }
 
-  // --- DOWNLOADS ---
-  function downloadTemplate() {
-    if (!selectedClass) { showToast('Pick a class.', 'warn'); return }
-    const header: string[] = ['Admission No', 'Name', 'Date of Birth']
-    subjects.forEach((s) => header.push(`${s.name} CA (40)`, `${s.name} Exam (60)`))
-    const ws = XLSX.utils.aoa_to_sheet([header, ...classStudents.map((s) => [
-      s.admission_number, s.full_name, s.date_of_birth || '',
-      ...subjects.flatMap(() => ['', '']),
-    ])])
-    const wb = XLSX.utils.book_new()
-    XLSX.utils.book_append_sheet(wb, ws, (classById[selectedClass] || 'Class').slice(0, 28))
-    XLSX.writeFile(wb, `TTS_Broadsheet_${classById[selectedClass]}_${selectedTerm}.xlsx`.replace(/\s+/g, '_'))
-    showToast('Template downloaded.', 'info')
-  }
-
-  async function handleUpload(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0]
-    if (!file) return
-    if (!selectedClass) { showToast('Pick a class first.', 'warn'); return }
-
-    const reader = new FileReader()
-    reader.onload = async (ev) => {
-      try {
-        const data = new Uint8Array(ev.target?.result as ArrayBuffer)
-        const wb = XLSX.read(data, { type: 'array' })
-        const sheet = wb.Sheets[wb.SheetNames[0]]
-        const raw = XLSX.utils.sheet_to_json<any>(sheet, { header: 1, defval: '' })
-        if (raw.length < 2) { showToast('File is empty.', 'error'); return }
-
-        const header = raw[0] as string[]
-        const body = raw.slice(1) as any[][]
-
-        const subjectNameToId = new Map<string, string>()
-        subjects.forEach((s) => subjectNameToId.set(normalizeName(s.name), s.id))
-
-        const subjectCols: { subject_id: string; caIdx: number; examIdx: number }[] = []
-        const errors: string[] = []
-        for (let i = 0; i < header.length; i++) {
-          const h = String(header[i]).trim()
-          const m = h.match(/^(.+?)\s+CA\s*\(\d+\)$/i)
-          if (m) {
-            const subjName = m[1].trim()
-            const sid = subjectNameToId.get(normalizeName(subjName))
-            if (!sid) { errors.push(`Unknown subject "${subjName}"`); continue }
-            const examIdx = header.findIndex((x) => new RegExp(`^${subjName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s+Exam`, 'i').test(String(x)))
-            if (examIdx === -1) { errors.push(`No Exam column for "${subjName}"`); continue }
-            subjectCols.push({ subject_id: sid, caIdx: i, examIdx })
-          }
-        }
-        if (subjectCols.length === 0) { showToast('No subject columns found. Use the template.', 'error'); return }
-        if (errors.length) { showToast(`Header errors: ${errors[0]}`, 'error'); return }
-
-        const admToStudent = new Map<string, Student>()
-        classStudents.forEach((s) => admToStudent.set(s.admission_number.toLowerCase(), s))
-
-        const upserts: any[] = []
-        const rowErrors: string[] = []
-
-        body.forEach((row, rowIdx) => {
-          const adm = String(row[0] ?? '').trim()
-          if (!adm) return
-          const student = admToStudent.get(adm.toLowerCase())
-          if (!student) { rowErrors.push(`Row ${rowIdx + 2}: ${adm} not in this class`); return }
-          subjectCols.forEach((sc) => {
-            const caRaw = row[sc.caIdx]
-            const examRaw = row[sc.examIdx]
-            const ca = caRaw === '' || caRaw == null ? null : Number(caRaw)
-            const exam = examRaw === '' || examRaw == null ? null : Number(examRaw)
-            if (ca !== null && (isNaN(ca) || ca < 0 || ca > 40)) { rowErrors.push(`Row ${rowIdx + 2}: CA must be 0–40`); return }
-            if (exam !== null && (isNaN(exam) || exam < 0 || exam > 60)) { rowErrors.push(`Row ${rowIdx + 2}: Exam must be 0–60`); return }
-            if (ca === null && exam === null) return
-            upserts.push({
-              student_id: student.id,
-              subject_id: sc.subject_id,
-              class_id: selectedClass,
-              test_score: ca,
-              exam_score: exam,
-              term: selectedTerm,
-              session,
-            })
-          })
-        })
-
-        if (rowErrors.length) { showToast(`${rowErrors.length} issue(s): ${rowErrors[0]}`, 'error'); return }
-        if (upserts.length === 0) { showToast('No valid scores found.', 'error'); return }
-
-        const { error } = await supabase.from('scores').upsert(upserts, { onConflict: 'student_id,subject_id,term,session' })
-        if (error) { showToast(`Save failed: ${error.message}`, 'error'); return }
-
-        const { data: fresh } = await supabase.from('scores').select('*')
-        setScores(fresh || [])
-        showToast(`${upserts.length} score(s) saved.`)
-        logAction('Broadsheet uploaded', `${classById[selectedClass]} · ${selectedTerm} · ${upserts.length} scores`)
-      } catch { showToast('Could not read the file.', 'error') }
-    }
-    reader.readAsArrayBuffer(file)
-    e.target.value = ''
-  }
-
+  // --- DOWNLOADS & PRINT ---
   function downloadBroadsheet() {
     if (!selectedClass || rows.length === 0) { showToast('No broadsheet data to download.', 'warn'); return }
 
     const header: string[] = ['#', 'Admission No', 'Name', 'Age']
-    classSubjectIds.forEach((sid) => header.push(subjectById[sid] || 'Subject'))
+    displaySubjectIds.forEach((sid) => header.push(subjectById[sid] || 'Subject'))
     header.push('Total', 'Average', 'Grade', 'Position')
 
     const dataRows = rows.map((r, idx) => {
       const { grade } = gradeFromTotal(r.percentage)
       const row: any[] = [idx + 1, r.admissionNo, r.name, r.age ?? '']
-      classSubjectIds.forEach((sid) => {
+      
+      displaySubjectIds.forEach((sid) => {
         const s = r.subjects[sid]
         row.push(s ? s.total : '')
       })
+      
       row.push(r.total, Number(r.percentage.toFixed(2)), grade, ordinal(r.rank))
       return row
     })
 
     const avgRow: any[] = ['', '', 'CLASS AVERAGE', '']
-    classSubjectIds.forEach(() => avgRow.push(''))
+    displaySubjectIds.forEach(() => avgRow.push(''))
     avgRow.push('', classAverage, '', '')
     dataRows.push(avgRow)
 
     const ws = XLSX.utils.aoa_to_sheet([header, ...dataRows])
-    ws['!cols'] = [
-      { wch: 4 }, { wch: 16 }, { wch: 26 }, { wch: 6 },
-      ...classSubjectIds.map(() => ({ wch: 10 })),
-      { wch: 8 }, { wch: 10 }, { wch: 8 }, { wch: 10 },
-    ]
-
     const wb = XLSX.utils.book_new()
     const safeClass = (classById[selectedClass] || 'Class').replace(/[^A-Za-z0-9]+/g, '_')
     XLSX.utils.book_append_sheet(wb, ws, safeClass.slice(0, 28))
@@ -4000,10 +3900,8 @@ function BroadsheetTab({
     logAction('Broadsheet downloaded', `${classById[selectedClass]} · ${selectedTerm}`)
   }
 
-  // --- CLEAN PDF PRINTING VIA IFRAME ---
   function printBroadsheet() {
     if (!selectedClass || rows.length === 0) { showToast('No broadsheet data to print.', 'warn'); return }
-    logAction('Broadsheet printed', `${classById[selectedClass]} · ${selectedTerm} · ${classSubjectIds.length} subject(s)`)
     
     const printArea = document.getElementById('broadsheet-print-area')
     if (!printArea) return
@@ -4018,6 +3916,7 @@ function BroadsheetTab({
     const doc = iframe.contentWindow?.document
     if (!doc) return
 
+    // Build a completely isolated HTML document for the printer
     doc.open()
     doc.write(`
       <html>
@@ -4099,13 +3998,9 @@ function BroadsheetTab({
         </div>
 
         <div className="flex flex-wrap gap-2 mt-4">
-          <button onClick={downloadTemplate} className="text-xs font-bold bg-[#4A2E1B] text-white px-4 py-2.5 rounded-xl hover:bg-black inline-flex items-center gap-2"><Icon name="download" /> Template</button>
-          <label className="text-xs font-bold bg-pink-600 text-white px-4 py-2.5 rounded-xl hover:bg-pink-700 cursor-pointer inline-flex items-center gap-2"><Icon name="upload" /> Upload Excel<input type="file" accept=".xlsx,.xls" onChange={handleUpload} className="hidden" /></label>
+          <button onClick={downloadBroadsheet} className="text-xs font-bold bg-[#4A2E1B] text-white px-4 py-2.5 rounded-xl hover:bg-black inline-flex items-center gap-2"><Icon name="download" /> Excel</button>
           {selectedClass && rows.length > 0 && (
-            <>
-              <button onClick={downloadBroadsheet} className="text-xs font-bold bg-blue-600 text-white px-4 py-2.5 rounded-xl hover:bg-blue-700 inline-flex items-center gap-2"><Icon name="download" /> Excel</button>
-              <button onClick={printBroadsheet} className="text-xs font-bold bg-purple-600 text-white px-4 py-2.5 rounded-xl hover:bg-purple-700 inline-flex items-center gap-2"><Icon name="print" /> Download / Print PDF</button>
-            </>
+            <button onClick={printBroadsheet} className="text-xs font-bold bg-purple-600 text-white px-4 py-2.5 rounded-xl hover:bg-purple-700 inline-flex items-center gap-2"><Icon name="print" /> Download / Print PDF</button>
           )}
           {selectedClass && classStudents.length > 0 && (
             <button onClick={() => setPreviewStudent(classStudents[0])} className="text-xs font-bold bg-purple-600 text-white px-4 py-2.5 rounded-xl hover:bg-purple-700 inline-flex items-center gap-2">👁️ Preview Report Cards</button>
@@ -4132,7 +4027,6 @@ function BroadsheetTab({
             <button onClick={clearBroadsheet} className="text-xs font-bold bg-red-600 text-white px-4 py-2.5 rounded-xl hover:bg-red-700 inline-flex items-center gap-2">🗑️ Clear All Scores</button>
           )}
         </div>
-        {isLocked && <p className="text-[11px] text-rose-700 font-bold mt-3">⚠ This broadsheet is locked. Teachers cannot add or edit scores until you unlock.</p>}
       </div>
 
       {/* TABLE */}
@@ -4142,7 +4036,7 @@ function BroadsheetTab({
           <div id="broadsheet-print-area">
             <div className="px-5 py-4 border-b border-slate-100">
               <h3 className="text-sm font-bold text-[#4A2E1B]">{classById[selectedClass]} · {selectedTerm} Broadsheet</h3>
-              <p className="text-[11px] text-gray-600 mt-0.5">{rows.length} students · Class Average {classAverage}%{selectedSubjectIds.length > 0 && ` · ${classSubjectIds.length} subject(s) filtered`}</p>
+              <p className="text-[11px] text-gray-600 mt-0.5">{rows.length} students · Class Average {classAverage}%</p>
             </div>
             {rows.length === 0 ? (
               <div className="p-12 text-center text-xs text-gray-500 italic">No students or scores yet.</div>
@@ -4155,9 +4049,14 @@ function BroadsheetTab({
                       <th className="p-3 sticky left-12 bg-[#4A2E1B] text-white">Name</th>
                       <th className="p-3 text-center text-white">Age</th>
                       <th className="p-3 text-center text-white">Pos.</th>
-                      {classSubjectIds.map((sid) => (
-                        <th key={sid} className="p-3 text-center border-l border-pink-900/50 text-white">{subjectById[sid]}<br /><span className="text-[10px] opacity-90">(100)</span></th>
+                      
+                      {/* Render columns based on displaySubjectIds */}
+                      {displaySubjectIds.map((sid) => (
+                        <th key={sid} className="p-3 text-center border-l border-pink-900/50 text-white">
+                          {subjectById[sid]}
+                        </th>
                       ))}
+                      
                       <th className="p-3 text-center border-l border-pink-900 text-white">Total</th>
                       <th className="p-3 text-center border-l border-pink-900 text-white">Avg (%)</th>
                       <th className="p-3 text-center border-l border-pink-900 text-white">Grade</th>
@@ -4181,17 +4080,21 @@ function BroadsheetTab({
                           </td>
                           <td className="p-3 text-center text-[#1A2332] bg-white">{r.age ?? '—'}</td>
                           <td className="p-3 text-center font-black text-[#4A2E1B] bg-white">{ordinal(r.rank)}</td>
-                          {classSubjectIds.map((sid) => {
+                          
+                          {/* SUBJECT SCORES - SAFE MAPPING */}
+                          {displaySubjectIds.map((sid) => {
                             const s = r.subjects[sid]
-                            if (!s) return <td key={sid} className="p-3 text-center bg-gray-50 text-gray-400">–</td>
+                            if (!s) return <td key={`${r.id}-${sid}`} className="p-3 text-center bg-gray-50 text-gray-400">–</td>
+                            
                             const subG = gradeFromTotal(s.total)
                             return (
-                              <td key={sid} className="p-3 text-center border-l border-pink-100 bg-white">
+                              <td key={`${r.id}-${sid}`} className="p-3 text-center border-l border-pink-100 bg-white">
                                 <div className={s.total < 40 ? 'text-red-700 font-bold' : 'text-[#1A2332] font-semibold'}>{s.total}</div>
                                 <div className={`text-[10px] ${subG.tone}`}>{subG.grade}</div>
                               </td>
                             )
                           })}
+                          
                           <td className="p-3 text-center font-black text-pink-700 bg-white">{r.total}</td>
                           <td className="p-3 text-center font-bold text-emerald-700 bg-white">{r.percentage.toFixed(2)}</td>
                           <td className={`p-3 text-center font-black bg-white ${tone}`}>{grade}</td>
