@@ -6,6 +6,7 @@
 
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { useRouter } from 'next/navigation'
+import { createPortal } from 'react-dom' // ✅ ADDED FOR PRINTING
 import { supabase } from '@/lib/supabase'
 import ReportCard, { loadReportCardData, type ReportCardData } from '@/components/ReportCard'
 
@@ -186,9 +187,6 @@ function StudentAvatar({
   )
 }
 
-/* ✅ FIX #1: No @media print / @page rules here anymore.
-   ReportCard.tsx owns ALL print CSS. Duplicate @page rules were
-   colliding and producing blank printouts. */
 function GlobalStyles() {
   return (
     <style
@@ -222,6 +220,10 @@ export default function StudentPortal() {
   const [klass, setKlass] = useState<ClassRow | null>(null)
   const [subjects, setSubjects] = useState<SubjectRow[]>([])
   const [booting, setBooting] = useState(true)
+
+  // ✅ Required for React Portals in Next.js
+  const [mounted, setMounted] = useState(false)
+  useEffect(() => setMounted(true), [])
 
   const [view, setView] = useState<'report' | 'exams' | 'exam-take' | 'news'>('report')
   const [activeExam, setActiveExam] = useState<CbtExam | null>(null)
@@ -357,13 +359,10 @@ export default function StudentPortal() {
         </div>
 
         {/* CONTENT */}
-        {/* ✅ FIX #2: Wrapper that constrains content is now marked .no-print-pad,
-            so during print it loses its max-width and padding, letting the A4
-            sheet (210mm) render at full width instead of being clipped. */}
-        <main className="flex-1 print:contents">
-          <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 print:max-w-none print:p-0 print:mx-0">
+        <main className="flex-1">
+          <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6">
             {view === 'report' && (
-              <ReportCardTab student={student} klass={klass} subjects={subjects} showToast={showToast} />
+              <ReportCardTab student={student} klass={klass} subjects={subjects} showToast={showToast} mounted={mounted} />
             )}
             {view === 'exams' && (
               <ExamsListTab
@@ -421,16 +420,17 @@ function TabBtn({
 }
 
 /* ============================================================================
-   TAB: REPORT CARD
+   TAB: REPORT CARD (With React Portal Fix)
    ============================================================================ */
 
 function ReportCardTab({
-  student, klass, subjects, showToast,
+  student, klass, subjects, showToast, mounted,
 }: {
   student: Student
   klass: ClassRow | null
   subjects: SubjectRow[]
   showToast: (m: string, t?: Toast['tone']) => void
+  mounted: boolean
 }) {
   const [publications, setPublications] = useState<ReportCardPub[]>([])
   const [loading, setLoading] = useState(true)
@@ -488,12 +488,7 @@ function ReportCardTab({
             ← Back to Report Cards
           </button>
           <button
-            onClick={() => {
-              /* ✅ FIX #3: small delay so the DOM/layout settles before the
-                 print dialog opens. Without this, browsers sometimes snapshot
-                 before the report card paints → blank page. */
-              setTimeout(() => window.print(), 200)
-            }}
+            onClick={() => setTimeout(() => window.print(), 150)}
             className="text-xs font-bold bg-[#4A2E1B] text-white px-4 py-2.5 rounded-xl hover:bg-[#382213]"
           >
             🖨️ Print / Save as PDF
@@ -503,7 +498,24 @@ function ReportCardTab({
         {loadingCard ? (
           <div className="text-center py-20 text-sm text-gray-500 italic">Loading report card…</div>
         ) : reportData ? (
-          <ReportCard data={reportData} />
+          <>
+            {/* 
+              ✅ THE PRINT FIX: 
+              We teleport the report card into a dedicated div at the bottom of the <body>.
+              This bypasses all max-width wrappers, headers, and layout constraints.
+            */}
+            {mounted && createPortal(
+              <div id="print-portal-root">
+                <ReportCard data={reportData} />
+              </div>,
+              document.body
+            )}
+            
+            {/* On-screen UI view */}
+            <div className="print:hidden">
+               <ReportCard data={reportData} />
+            </div>
+          </>
         ) : (
           <div className="text-center py-20 text-sm text-gray-500 italic">Failed to load report card data.</div>
         )}
@@ -537,7 +549,7 @@ function ReportCardTab({
 }
 
 /* ============================================================================
-   TAB: EXAMS LIST  (unchanged)
+   TAB: EXAMS LIST (Unchanged)
    ============================================================================ */
 
 function ExamsListTab({
@@ -781,7 +793,6 @@ function RulesModal({
     </div>
   )
 }
-
 
 /* ============================================================================
    EXAM RUNNER (FULLSCREEN) - Unchanged
