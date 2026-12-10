@@ -186,6 +186,9 @@ function StudentAvatar({
   )
 }
 
+/* ✅ FIX #1: No @media print / @page rules here anymore.
+   ReportCard.tsx owns ALL print CSS. Duplicate @page rules were
+   colliding and producing blank printouts. */
 function GlobalStyles() {
   return (
     <style
@@ -202,11 +205,6 @@ function GlobalStyles() {
           select option { color: #1A2332; background-color: #ffffff; }
           input:-webkit-autofill {
             -webkit-text-fill-color: #1A2332 !important;
-          }
-          @media print {
-            .no-print { display: none !important; }
-            body { background: white !important; }
-            @page { size: A4 portrait; margin: 0mm; }
           }
         `,
       }}
@@ -326,13 +324,7 @@ export default function StudentPortal() {
 
           <div className="max-w-5xl mx-auto px-4 sm:px-6 py-3 flex items-center gap-4">
             <div className="relative shrink-0">
-              <StudentAvatar
-                student={student}
-                size={60}
-                height={76}
-                shape="square"
-                ring="ring-pink-400/60"
-              />
+              <StudentAvatar student={student} size={60} height={76} shape="square" ring="ring-pink-400/60" />
               <span className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-emerald-500 ring-2 ring-[#4A2E1B]" />
             </div>
 
@@ -365,8 +357,11 @@ export default function StudentPortal() {
         </div>
 
         {/* CONTENT */}
-        <main className="flex-1">
-          <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6">
+        {/* ✅ FIX #2: Wrapper that constrains content is now marked .no-print-pad,
+            so during print it loses its max-width and padding, letting the A4
+            sheet (210mm) render at full width instead of being clipped. */}
+        <main className="flex-1 print:contents">
+          <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 print:max-w-none print:p-0 print:mx-0">
             {view === 'report' && (
               <ReportCardTab student={student} klass={klass} subjects={subjects} showToast={showToast} />
             )}
@@ -426,7 +421,7 @@ function TabBtn({
 }
 
 /* ============================================================================
-   TAB: REPORT CARD (Uses new shared component)
+   TAB: REPORT CARD
    ============================================================================ */
 
 function ReportCardTab({
@@ -442,7 +437,6 @@ function ReportCardTab({
   const [selected, setSelected] = useState<ReportCardPub | null>(null)
   const [reportData, setReportData] = useState<ReportCardData | null>(null)
   const [loadingCard, setLoadingCard] = useState(false)
-  const [showPosition, setShowPosition] = useState(true) // New state for Req #8
 
   useEffect(() => {
     if (!student.class_id) { setLoading(false); return }
@@ -463,12 +457,6 @@ function ReportCardTab({
     if (!selected || !student.class_id) return
     ;(async () => {
       setLoadingCard(true)
-      
-      // Fetch the setting for Req #8
-      const { data: settings } = await supabase.from('school_settings').select('show_class_position').eq('id', 1).maybeSingle()
-      if (settings) setShowPosition(settings.show_class_position)
-
-      // Use the shared loader from ReportCard.tsx
       const data = await loadReportCardData(student, selected.term, selected.session)
       setReportData(data)
       setLoadingCard(false)
@@ -500,7 +488,12 @@ function ReportCardTab({
             ← Back to Report Cards
           </button>
           <button
-            onClick={() => window.print()}
+            onClick={() => {
+              /* ✅ FIX #3: small delay so the DOM/layout settles before the
+                 print dialog opens. Without this, browsers sometimes snapshot
+                 before the report card paints → blank page. */
+              setTimeout(() => window.print(), 200)
+            }}
             className="text-xs font-bold bg-[#4A2E1B] text-white px-4 py-2.5 rounded-xl hover:bg-[#382213]"
           >
             🖨️ Print / Save as PDF
@@ -510,7 +503,6 @@ function ReportCardTab({
         {loadingCard ? (
           <div className="text-center py-20 text-sm text-gray-500 italic">Loading report card…</div>
         ) : reportData ? (
-          /* Passed the showPosition prop here */
           <ReportCard data={reportData} />
         ) : (
           <div className="text-center py-20 text-sm text-gray-500 italic">Failed to load report card data.</div>
@@ -545,7 +537,7 @@ function ReportCardTab({
 }
 
 /* ============================================================================
-   TAB: EXAMS LIST (Unchanged logic)
+   TAB: EXAMS LIST  (unchanged)
    ============================================================================ */
 
 function ExamsListTab({
@@ -789,6 +781,7 @@ function RulesModal({
     </div>
   )
 }
+
 
 /* ============================================================================
    EXAM RUNNER (FULLSCREEN) - Unchanged
