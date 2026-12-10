@@ -3721,49 +3721,65 @@ function BroadsheetTab({
     )
   }, [filteredScores, subjectById])
 
+  // --- BULLETPROOF ROWS CALCULATION ---
   const rows = useMemo(() => {
-    const byStudent = new Map<string, {
+    // 1. Create a map of all students in the class
+    const studentMap = new Map<string, {
       id: string; name: string; admissionNo: string; age: number | null; passport: string | null
       subjects: Record<string, { test: number | null; exam: number | null; total: number }>
       total: number; subjectsOffered: number; percentage: number
     }>()
 
     classStudents.forEach((st) => {
-      byStudent.set(st.id, {
+      studentMap.set(st.id, {
         id: st.id, name: st.full_name, admissionNo: st.admission_number,
         age: ageFromDob(st.date_of_birth), passport: st.passport_url,
         subjects: {}, total: 0, subjectsOffered: 0, percentage: 0,
       })
     })
 
+    // 2. Map the scores to the correct student
     filteredScores.forEach((sc) => {
-      const row = byStudent.get(sc.student_id)
-      if (!row) return
-      row.subjects[sc.subject_id] = {
-        test: sc.test_score,
-        exam: sc.exam_score,
-        total: (sc.test_score || 0) + (sc.exam_score || 0),
-      }
-      if (sc.test_score !== null || sc.exam_score !== null) {
-        row.total += (sc.test_score || 0) + (sc.exam_score || 0)
-        row.subjectsOffered++
+      const student = studentMap.get(sc.student_id)
+      if (student) {
+        const total = (sc.test_score || 0) + (sc.exam_score || 0)
+        student.subjects[sc.subject_id] = {
+          test: sc.test_score,
+          exam: sc.exam_score,
+          total: total,
+        }
+        if (sc.test_score !== null || sc.exam_score !== null) {
+          student.total += total
+          student.subjectsOffered++
+        }
       }
     })
 
-    const arr = Array.from(byStudent.values()).map((r) => ({
+    // 3. Calculate percentage
+    const arr = Array.from(studentMap.values()).map((r) => ({
       ...r,
       percentage: r.subjectsOffered > 0 ? r.total / r.subjectsOffered : 0,
     }))
 
+    // 4. Sort by total to assign ranks
     const sorted = [...arr].sort((a, b) => b.total - a.total)
     const rankMap: Record<string, number> = {}
-    let lastTotal = -1, lastRank = 0
+    let lastTotal = -1
+    let lastRank = 0
     sorted.forEach((s, i) => {
-      if (s.total === lastTotal) rankMap[s.id] = lastRank
-      else { rankMap[s.id] = i + 1; lastRank = i + 1; lastTotal = s.total }
+      if (s.total === lastTotal) {
+        rankMap[s.id] = lastRank
+      } else {
+        rankMap[s.id] = i + 1
+        lastRank = i + 1
+        lastTotal = s.total
+      }
     })
 
-    return arr.map((r) => ({ ...r, rank: rankMap[r.id] })).sort((a, b) => a.name.localeCompare(b.name))
+    // 5. Return sorted alphabetically for display
+    return arr
+      .map((r) => ({ ...r, rank: rankMap[r.id] }))
+      .sort((a, b) => a.name.localeCompare(b.name))
   }, [classStudents, filteredScores])
 
   const classAverage = useMemo(() => {
@@ -3780,6 +3796,74 @@ function BroadsheetTab({
     (l) => l.class_id === selectedClass && l.term === selectedTerm && l.session === session && l.locked
   )
 
+  // --- ACTIONS ---
+  async function publishReportCards() {
+    askConfirm('Publish Report Cards?', `All students in ${classById[selectedClass]} will see their ${selectedTerm} report cards immediately. Continue?`, async () => {
+      const { error } = await supabase.from('report_card_publications').insert([{ class_id: selectedClass, term: selectedTerm, session }])
+      if (error) {
+        if (error.code === '23505') showToast('Already published for this class + term.', 'warn')
+        else showToast(`Publish failed: ${error.message}`, 'error')
+        return
+      }
+      showToast(`Report cards published for ${classById[selectedClass]} · ${selectedTerm}.`)
+      logAction('Report cards published', `${classById[selectedClass]} · ${selectedTerm} · ${session}`)
+      refresh()
+    })
+  }
+
+  async function unpublishReportCards() {
+    askConfirm('Unpublish Report Cards?', `Students in ${classById[selectedClass]} will no longer see their ${selectedTerm} report cards. Continue?`, async () => {
+      const { error } = await supabase.from('report_card_publications').delete().eq('class_id', selectedClass).eq('term', selectedTerm).eq('session', session)
+      if (error) { showToast(`Unpublish failed: ${error.message}`, 'error'); return }
+      showToast(`Report cards unpublished for ${classById[selectedClass]} · ${selectedTerm}.`, 'warn')
+      logAction('Report cards unpublished', `${classById[selectedClass]} · ${selectedTerm}`)
+      refresh()
+    })
+  }
+
+  async function lockScores() {
+    askConfirm('Lock Scores?', `Once locked, teachers will NOT be able to add or edit scores for ${classById[selectedClass]} · ${selectedTerm}. Continue?`, async () => {
+      const existing = broadsheetLocks.find((l) => l.class_id === selectedClass && l.term === selectedTerm && l.session === session)
+      if (existing) {
+        const { error } = await supabase.from('broadsheet_locks').update({ locked: true, locked_at: new Date().toISOString(), locked_by: 'Master Admin' }).eq('id', existing.id)
+        if (error) { showToast(`Lock failed: ${error.message}`, 'error'); return }
+      } else {
+        const { error } = await supabase.from('broadsheet_locks').insert([{ class_id: selectedClass, term: selectedTerm, session, locked: true, locked_at: new Date().toISOString(), locked_by: 'Master Admin' }])
+        if (error) { showToast(`Lock failed: ${error.message}`, 'error'); return }
+      }
+      showToast('Scores locked. Teachers can no longer edit.', 'warn')
+      logAction('Scores locked', `${classById[selectedClass]} · ${selectedTerm} · ${session}`)
+      refresh()
+    })
+  }
+
+  async function unlockScores() {
+    askConfirm('Unlock Scores?', `Teachers will be able to edit scores again for ${classById[selectedClass]} · ${selectedTerm}.`, async () => {
+      const existing = broadsheetLocks.find((l) => l.class_id === selectedClass && l.term === selectedTerm && l.session === session)
+      if (!existing) { showToast('No lock found.', 'warn'); return }
+      const { error } = await supabase.from('broadsheet_locks').update({ locked: false, locked_at: null, locked_by: null }).eq('id', existing.id)
+      if (error) { showToast(`Unlock failed: ${error.message}`, 'error'); return }
+      showToast('Scores unlocked. Teachers can edit again.', 'info')
+      logAction('Scores unlocked', `${classById[selectedClass]} · ${selectedTerm} · ${session}`)
+      refresh()
+    })
+  }
+
+  async function clearBroadsheet() {
+    askConfirm('Clear All Scores?', `This will delete ALL subject scores for ${classById[selectedClass]} · ${selectedTerm} · ${session}. You can re-upload a corrected file after. Cannot be undone.`, async () => {
+      const { error: scErr } = await supabase.from('scores').delete().eq('class_id', selectedClass).eq('term', selectedTerm).eq('session', session)
+      if (scErr) { showToast(`Clear failed: ${scErr.message}`, 'error'); return }
+      const { error: pubErr } = await supabase.from('report_card_publications').delete().eq('class_id', selectedClass).eq('term', selectedTerm).eq('session', session)
+      if (pubErr) { showToast(`Cleared scores but couldn't unpublish report cards: ${pubErr.message}`, 'warn') }
+      showToast('Broadsheet cleared. You can now re-upload.')
+      logAction('Broadsheet cleared', `${classById[selectedClass]} · ${selectedTerm} · ${session}`)
+      const { data: fresh } = await supabase.from('scores').select('*')
+      setScores(fresh || [])
+      refresh()
+    })
+  }
+
+  // --- DOWNLOADS ---
   function downloadTemplate() {
     if (!selectedClass) { showToast('Pick a class.', 'warn'); return }
     const header: string[] = ['Admission No', 'Name', 'Date of Birth']
@@ -3865,10 +3949,7 @@ function BroadsheetTab({
         if (rowErrors.length) { showToast(`${rowErrors.length} issue(s): ${rowErrors[0]}`, 'error'); return }
         if (upserts.length === 0) { showToast('No valid scores found.', 'error'); return }
 
-        const { error } = await supabase
-          .from('scores')
-          .upsert(upserts, { onConflict: 'student_id,subject_id,term,session' })
-
+        const { error } = await supabase.from('scores').upsert(upserts, { onConflict: 'student_id,subject_id,term,session' })
         if (error) { showToast(`Save failed: ${error.message}`, 'error'); return }
 
         const { data: fresh } = await supabase.from('scores').select('*')
@@ -3919,144 +4000,63 @@ function BroadsheetTab({
     logAction('Broadsheet downloaded', `${classById[selectedClass]} · ${selectedTerm}`)
   }
 
+  // --- CLEAN PDF PRINTING VIA IFRAME ---
   function printBroadsheet() {
     if (!selectedClass || rows.length === 0) { showToast('No broadsheet data to print.', 'warn'); return }
     logAction('Broadsheet printed', `${classById[selectedClass]} · ${selectedTerm} · ${classSubjectIds.length} subject(s)`)
-    // Slight delay so React mounts the print block before the dialog opens
-    setTimeout(() => window.print(), 50)
-  }
+    
+    const printArea = document.getElementById('broadsheet-print-area')
+    if (!printArea) return
 
-  async function publishReportCards() {
-    askConfirm(
-      'Publish Report Cards?',
-      `All students in ${classById[selectedClass]} will see their ${selectedTerm} report cards immediately. Continue?`,
-      async () => {
-        const { error } = await supabase
-          .from('report_card_publications')
-          .insert([{ class_id: selectedClass, term: selectedTerm, session }])
-        if (error) {
-          if (error.code === '23505') showToast('Already published for this class + term.', 'warn')
-          else showToast(`Publish failed: ${error.message}`, 'error')
-          return
-        }
-        showToast(`Report cards published for ${classById[selectedClass]} · ${selectedTerm}.`)
-        logAction('Report cards published', `${classById[selectedClass]} · ${selectedTerm} · ${session}`)
-        refresh()
-      }
-    )
-  }
+    const iframe = document.createElement('iframe')
+    iframe.style.position = 'absolute'
+    iframe.style.width = '0px'
+    iframe.style.height = '0px'
+    iframe.style.border = 'none'
+    document.body.appendChild(iframe)
 
-  async function unpublishReportCards() {
-    askConfirm(
-      'Unpublish Report Cards?',
-      `Students in ${classById[selectedClass]} will no longer see their ${selectedTerm} report cards. Continue?`,
-      async () => {
-        const { error } = await supabase
-          .from('report_card_publications')
-          .delete()
-          .eq('class_id', selectedClass)
-          .eq('term', selectedTerm)
-          .eq('session', session)
-        if (error) { showToast(`Unpublish failed: ${error.message}`, 'error'); return }
-        showToast(`Report cards unpublished for ${classById[selectedClass]} · ${selectedTerm}.`, 'warn')
-        logAction('Report cards unpublished', `${classById[selectedClass]} · ${selectedTerm}`)
-        refresh()
-      }
-    )
-  }
+    const doc = iframe.contentWindow?.document
+    if (!doc) return
 
-  async function lockScores() {
-    askConfirm(
-      'Lock Scores?',
-      `Once locked, teachers will NOT be able to add or edit scores for ${classById[selectedClass]} · ${selectedTerm}. Continue?`,
-      async () => {
-        const existing = broadsheetLocks.find(
-          (l) => l.class_id === selectedClass && l.term === selectedTerm && l.session === session
-        )
-        if (existing) {
-          const { error } = await supabase
-            .from('broadsheet_locks')
-            .update({ locked: true, locked_at: new Date().toISOString(), locked_by: 'Master Admin' })
-            .eq('id', existing.id)
-          if (error) { showToast(`Lock failed: ${error.message}`, 'error'); return }
-        } else {
-          const { error } = await supabase
-            .from('broadsheet_locks')
-            .insert([{ class_id: selectedClass, term: selectedTerm, session, locked: true, locked_at: new Date().toISOString(), locked_by: 'Master Admin' }])
-          if (error) { showToast(`Lock failed: ${error.message}`, 'error'); return }
-        }
-        showToast('Scores locked. Teachers can no longer edit.', 'warn')
-        logAction('Scores locked', `${classById[selectedClass]} · ${selectedTerm} · ${session}`)
-        refresh()
-      }
-    )
-  }
+    doc.open()
+    doc.write(`
+      <html>
+        <head>
+          <title>Broadsheet</title>
+          <script src="https://cdn.tailwindcss.com"></script>
+          <style>
+            @page { size: A3 landscape; margin: 10mm; }
+            body { margin: 0; padding: 0; font-family: sans-serif; }
+            table { width: 100%; border-collapse: collapse; font-size: 10px; }
+            th, td { border: 1px solid #cbd5e1; padding: 4px; text-align: center; }
+            th { background-color: #4A2E1B; color: white; font-weight: bold; }
+            .text-left { text-align: left; }
+            .font-bold { font-weight: bold; }
+            .bg-slate-50 { background-color: #f8fafc; }
+          </style>
+        </head>
+        <body>
+          ${printArea.innerHTML}
+        </body>
+      </html>
+    `)
+    doc.close()
 
-  async function unlockScores() {
-    askConfirm(
-      'Unlock Scores?',
-      `Teachers will be able to edit scores again for ${classById[selectedClass]} · ${selectedTerm}.`,
-      async () => {
-        const existing = broadsheetLocks.find(
-          (l) => l.class_id === selectedClass && l.term === selectedTerm && l.session === session
-        )
-        if (!existing) { showToast('No lock found.', 'warn'); return }
-        const { error } = await supabase
-          .from('broadsheet_locks')
-          .update({ locked: false, locked_at: null, locked_by: null })
-          .eq('id', existing.id)
-        if (error) { showToast(`Unlock failed: ${error.message}`, 'error'); return }
-        showToast('Scores unlocked. Teachers can edit again.', 'info')
-        logAction('Scores unlocked', `${classById[selectedClass]} · ${selectedTerm} · ${session}`)
-        refresh()
-      }
-    )
-  }
-
-  async function clearBroadsheet() {
-    askConfirm(
-      'Clear All Scores?',
-      `This will delete ALL subject scores for ${classById[selectedClass]} · ${selectedTerm} · ${session}. You can re-upload a corrected file after. Cannot be undone.`,
-      async () => {
-        const { error: scErr } = await supabase
-          .from('scores')
-          .delete()
-          .eq('class_id', selectedClass)
-          .eq('term', selectedTerm)
-          .eq('session', session)
-
-        if (scErr) { showToast(`Clear failed: ${scErr.message}`, 'error'); return }
-
-        const { error: pubErr } = await supabase
-          .from('report_card_publications')
-          .delete()
-          .eq('class_id', selectedClass)
-          .eq('term', selectedTerm)
-          .eq('session', session)
-
-        if (pubErr) { showToast(`Cleared scores but couldn't unpublish report cards: ${pubErr.message}`, 'warn') }
-
-        showToast('Broadsheet cleared. You can now re-upload.')
-        logAction('Broadsheet cleared', `${classById[selectedClass]} · ${selectedTerm} · ${session}`)
-
-        const { data: fresh } = await supabase.from('scores').select('*')
-        setScores(fresh || [])
-        refresh()
-      }
-    )
+    setTimeout(() => {
+      iframe.contentWindow?.focus()
+      iframe.contentWindow?.print()
+      setTimeout(() => { document.body.removeChild(iframe) }, 1000)
+    }, 1500)
   }
 
   return (
     <div className="space-y-5">
+      {/* CONTROL PANEL */}
       <div className="bg-white rounded-2xl shadow-sm ring-1 ring-slate-200 p-5">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div>
             <label className="block text-xs font-bold text-[#4A2E1B] mb-1">Class</label>
-            <select
-              value={selectedClass}
-              onChange={(e) => { setSelectedClass(e.target.value); setSelectedSubjectIds([]) }}
-              className="w-full text-sm px-3 py-2.5 bg-white border border-pink-200 rounded-xl outline-none text-[#1A2332]"
-            >
+            <select value={selectedClass} onChange={(e) => { setSelectedClass(e.target.value); setSelectedSubjectIds([]) }} className="w-full text-sm px-3 py-2.5 bg-white border border-pink-200 rounded-xl outline-none text-[#1A2332]">
               <option value="">-- Choose Class --</option>
               {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
@@ -4073,48 +4073,21 @@ function BroadsheetTab({
           </div>
           <div className="relative">
             <label className="block text-xs font-bold text-[#4A2E1B] mb-1">Subjects</label>
-            <button
-              type="button"
-              onClick={() => setSubjectMenuOpen((v) => !v)}
-              disabled={!selectedClass || availableSubjectIds.length === 0}
-              className="w-full text-left text-sm px-3 py-2.5 bg-white border border-pink-200 rounded-xl outline-none text-[#1A2332] disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-between gap-2"
-            >
-              <span className="truncate">
-                {selectedSubjectIds.length === 0
-                  ? (selectedClass ? 'All Subjects' : 'Select class first')
-                  : selectedSubjectIds.length === 1
-                    ? (subjectById[selectedSubjectIds[0]] || '1 subject')
-                    : `${selectedSubjectIds.length} subjects`}
-              </span>
+            <button type="button" onClick={() => setSubjectMenuOpen((v) => !v)} disabled={!selectedClass || availableSubjectIds.length === 0} className="w-full text-left text-sm px-3 py-2.5 bg-white border border-pink-200 rounded-xl outline-none text-[#1A2332] disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-between gap-2">
+              <span className="truncate">{selectedSubjectIds.length === 0 ? (selectedClass ? 'All Subjects' : 'Select class first') : selectedSubjectIds.length === 1 ? (subjectById[selectedSubjectIds[0]] || '1 subject') : `${selectedSubjectIds.length} subjects`}</span>
               <span className="text-gray-400 shrink-0">{subjectMenuOpen ? '▲' : '▼'}</span>
             </button>
-
             {subjectMenuOpen && selectedClass && availableSubjectIds.length > 0 && (
               <>
                 <div className="fixed inset-0 z-20" onClick={() => setSubjectMenuOpen(false)} />
                 <div className="absolute z-30 mt-1 w-full bg-white border border-pink-200 rounded-xl shadow-2xl max-h-64 overflow-y-auto p-2 space-y-0.5">
-                  <button
-                    type="button"
-                    onClick={() => setSelectedSubjectIds([])}
-                    className={`w-full text-left text-[11px] font-bold px-2 py-1.5 rounded-lg hover:bg-pink-50 ${selectedSubjectIds.length === 0 ? 'text-pink-700 bg-pink-50' : 'text-gray-700'}`}
-                  >
-                    All Subjects
-                  </button>
+                  <button type="button" onClick={() => setSelectedSubjectIds([])} className={`w-full text-left text-[11px] font-bold px-2 py-1.5 rounded-lg hover:bg-pink-50 ${selectedSubjectIds.length === 0 ? 'text-pink-700 bg-pink-50' : 'text-gray-700'}`}>All Subjects</button>
                   <div className="border-t border-slate-100 my-1" />
                   {availableSubjectIds.map((sid) => {
                     const checked = selectedSubjectIds.includes(sid)
                     return (
                       <label key={sid} className="flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-pink-50 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() => {
-                            setSelectedSubjectIds((prev) =>
-                              prev.includes(sid) ? prev.filter((x) => x !== sid) : [...prev, sid]
-                            )
-                          }}
-                          className="w-4 h-4 rounded border-pink-300 text-pink-600 focus:ring-pink-500"
-                        />
+                        <input type="checkbox" checked={checked} onChange={() => { setSelectedSubjectIds((prev) => prev.includes(sid) ? prev.filter((x) => x !== sid) : [...prev, sid]) }} className="w-4 h-4 rounded border-pink-300 text-pink-600 focus:ring-pink-500" />
                         <span className="text-sm text-[#1A2332] flex-1">{subjectById[sid] || sid}</span>
                       </label>
                     )
@@ -4126,157 +4099,111 @@ function BroadsheetTab({
         </div>
 
         <div className="flex flex-wrap gap-2 mt-4">
-          <button onClick={downloadTemplate} className="text-xs font-bold bg-[#4A2E1B] text-white px-4 py-2.5 rounded-xl hover:bg-black inline-flex items-center gap-2">
-            <Icon name="download" /> Template
-          </button>
-          <label className="text-xs font-bold bg-pink-600 text-white px-4 py-2.5 rounded-xl hover:bg-pink-700 cursor-pointer inline-flex items-center gap-2">
-            <Icon name="upload" /> Upload Excel
-            <input type="file" accept=".xlsx,.xls" onChange={handleUpload} className="hidden" />
-          </label>
-
+          <button onClick={downloadTemplate} className="text-xs font-bold bg-[#4A2E1B] text-white px-4 py-2.5 rounded-xl hover:bg-black inline-flex items-center gap-2"><Icon name="download" /> Template</button>
+          <label className="text-xs font-bold bg-pink-600 text-white px-4 py-2.5 rounded-xl hover:bg-pink-700 cursor-pointer inline-flex items-center gap-2"><Icon name="upload" /> Upload Excel<input type="file" accept=".xlsx,.xls" onChange={handleUpload} className="hidden" /></label>
           {selectedClass && rows.length > 0 && (
             <>
-              <button onClick={downloadBroadsheet} className="text-xs font-bold bg-blue-600 text-white px-4 py-2.5 rounded-xl hover:bg-blue-700 inline-flex items-center gap-2">
-                <Icon name="download" /> Download Broadsheet
-              </button>
-              <button onClick={printBroadsheet} className="text-xs font-bold bg-purple-600 text-white px-4 py-2.5 rounded-xl hover:bg-purple-700 inline-flex items-center gap-2">
-                <Icon name="print" /> Download / Print PDF
-              </button>
+              <button onClick={downloadBroadsheet} className="text-xs font-bold bg-blue-600 text-white px-4 py-2.5 rounded-xl hover:bg-blue-700 inline-flex items-center gap-2"><Icon name="download" /> Excel</button>
+              <button onClick={printBroadsheet} className="text-xs font-bold bg-purple-600 text-white px-4 py-2.5 rounded-xl hover:bg-purple-700 inline-flex items-center gap-2"><Icon name="print" /> Download / Print PDF</button>
             </>
           )}
-
           {selectedClass && classStudents.length > 0 && (
-            <button onClick={() => setPreviewStudent(classStudents[0])} className="text-xs font-bold bg-purple-600 text-white px-4 py-2.5 rounded-xl hover:bg-purple-700 inline-flex items-center gap-2">
-              👁️ Preview Report Cards
-            </button>
+            <button onClick={() => setPreviewStudent(classStudents[0])} className="text-xs font-bold bg-purple-600 text-white px-4 py-2.5 rounded-xl hover:bg-purple-700 inline-flex items-center gap-2">👁️ Preview Report Cards</button>
           )}
-
           {selectedClass && !isPublished && (
-            <button onClick={publishReportCards} className="text-xs font-bold bg-emerald-600 text-white px-4 py-2.5 rounded-xl hover:bg-emerald-700 inline-flex items-center gap-2">
-              🚀 Publish Report Cards
-            </button>
+            <button onClick={publishReportCards} className="text-xs font-bold bg-emerald-600 text-white px-4 py-2.5 rounded-xl hover:bg-emerald-700 inline-flex items-center gap-2">🚀 Publish Report Cards</button>
           )}
           {selectedClass && isPublished && (
             <>
-              <span className="text-xs font-bold bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 px-4 py-2.5 rounded-xl inline-flex items-center gap-2">
-                ✓ Report Cards Published
-              </span>
-              <button onClick={unpublishReportCards} className="text-xs font-bold bg-amber-600 text-white px-4 py-2.5 rounded-xl hover:bg-amber-700">
-                Unpublish Report Cards
-              </button>
+              <span className="text-xs font-bold bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 px-4 py-2.5 rounded-xl inline-flex items-center gap-2">✓ Report Cards Published</span>
+              <button onClick={unpublishReportCards} className="text-xs font-bold bg-amber-600 text-white px-4 py-2.5 rounded-xl hover:bg-amber-700">Unpublish Report Cards</button>
             </>
           )}
-
           {selectedClass && !isLocked && (
-            <button onClick={lockScores} className="text-xs font-bold bg-slate-800 text-white px-4 py-2.5 rounded-xl hover:bg-black inline-flex items-center gap-2">
-              <Icon name="lock" /> Lock Scores
-            </button>
+            <button onClick={lockScores} className="text-xs font-bold bg-slate-800 text-white px-4 py-2.5 rounded-xl hover:bg-black inline-flex items-center gap-2"><Icon name="lock" /> Lock Scores</button>
           )}
           {selectedClass && isLocked && (
             <>
-              <span className="text-xs font-bold bg-rose-50 text-rose-700 ring-1 ring-rose-200 px-4 py-2.5 rounded-xl inline-flex items-center gap-2">
-                🔒 Scores Locked
-              </span>
-              <button onClick={unlockScores} className="text-xs font-bold bg-rose-600 text-white px-4 py-2.5 rounded-xl hover:bg-rose-700 inline-flex items-center gap-2">
-                <Icon name="unlock" /> Unlock Scores
-              </button>
+              <span className="text-xs font-bold bg-rose-50 text-rose-700 ring-1 ring-rose-200 px-4 py-2.5 rounded-xl inline-flex items-center gap-2">🔒 Scores Locked</span>
+              <button onClick={unlockScores} className="text-xs font-bold bg-rose-600 text-white px-4 py-2.5 rounded-xl hover:bg-rose-700 inline-flex items-center gap-2"><Icon name="unlock" /> Unlock Scores</button>
             </>
           )}
-
           {selectedClass && filteredScores.length > 0 && (
-            <button
-              onClick={clearBroadsheet}
-              className="text-xs font-bold bg-red-600 text-white px-4 py-2.5 rounded-xl hover:bg-red-700 inline-flex items-center gap-2"
-            >
-              🗑️ Clear All Scores
-            </button>
+            <button onClick={clearBroadsheet} className="text-xs font-bold bg-red-600 text-white px-4 py-2.5 rounded-xl hover:bg-red-700 inline-flex items-center gap-2">🗑️ Clear All Scores</button>
           )}
         </div>
-
-        {isLocked && (
-          <p className="text-[11px] text-rose-700 font-bold mt-3">
-            ⚠ This broadsheet is locked. Teachers cannot add or edit scores until you unlock.
-          </p>
-        )}
+        {isLocked && <p className="text-[11px] text-rose-700 font-bold mt-3">⚠ This broadsheet is locked. Teachers cannot add or edit scores until you unlock.</p>}
       </div>
 
+      {/* TABLE */}
       {selectedClass && (
         <div className="bg-white rounded-2xl shadow-sm ring-1 ring-slate-200 overflow-hidden">
-          <div className="px-5 py-4 border-b border-slate-100">
-            <h3 className="text-sm font-bold text-[#4A2E1B]">{classById[selectedClass]} · {selectedTerm} Broadsheet</h3>
-            <p className="text-[11px] text-gray-600 mt-0.5">
-              {rows.length} students · Class Average {classAverage}%
-              {selectedSubjectIds.length > 0 && ` · ${classSubjectIds.length} subject(s) filtered`}
-            </p>
-          </div>
-          {rows.length === 0 ? (
-            <div className="p-12 text-center text-xs text-gray-500 italic">No students or scores yet.</div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs whitespace-nowrap">
-                <thead className="bg-[#4A2E1B] text-white">
-                  <tr>
-                    <th className="p-2 w-12 text-white"></th>
-                    <th className="p-3 sticky left-12 bg-[#4A2E1B] text-white">Name</th>
-                    <th className="p-3 text-center text-white">Age</th>
-                    <th className="p-3 text-center text-white">Pos.</th>
-                    {classSubjectIds.map((sid) => (
-                      <th key={sid} className="p-3 text-center border-l border-pink-900/50 text-white">
-                        {subjectById[sid]}<br /><span className="text-[10px] opacity-90">(100)</span>
-                      </th>
-                    ))}
-                    <th className="p-3 text-center border-l border-pink-900 text-white">Total</th>
-                    <th className="p-3 text-center border-l border-pink-900 text-white">Avg (%)</th>
-                    <th className="p-3 text-center border-l border-pink-900 text-white">Grade</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-pink-100 bg-white">
-                  {rows.map((r) => {
-                    const { grade, tone } = gradeFromTotal(r.percentage)
-                    return (
-                      <tr key={r.id} className="hover:bg-pink-50/40">
-                        <td className="p-2 bg-white">
-                          {r.passport ? (
-                            <img src={r.passport} alt={r.name} className="w-8 h-10 object-cover rounded ring-1 ring-slate-200" />
-                          ) : (
-                            <div className="w-8 h-10 rounded bg-slate-100 ring-1 ring-slate-200" />
-                          )}
-                        </td>
-                        <td className="p-3 font-bold text-[#4A2E1B] bg-white">
-                          <button
-                            onClick={() => {
-                              const st = classStudents.find((s) => s.id === r.id)
-                              if (st) setPreviewStudent(st)
-                            }}
-                            className="text-left hover:text-pink-700 hover:underline"
-                          >
-                            {r.name}
-                          </button>
-                          <div className="text-[10px] text-gray-600 font-mono font-normal">{r.admissionNo}</div>
-                        </td>
-                        <td className="p-3 text-center text-[#1A2332] bg-white">{r.age ?? '—'}</td>
-                        <td className="p-3 text-center font-black text-[#4A2E1B] bg-white">{ordinal(r.rank)}</td>
-                        {classSubjectIds.map((sid) => {
-                          const s = r.subjects[sid]
-                          if (!s) return <td key={sid} className="p-3 text-center bg-gray-50 text-gray-400">–</td>
-                          const subG = gradeFromTotal(s.total)
-                          return (
-                            <td key={sid} className="p-3 text-center border-l border-pink-100 bg-white">
-                              <div className={s.total < 40 ? 'text-red-700 font-bold' : 'text-[#1A2332] font-semibold'}>{s.total}</div>
-                              <div className={`text-[10px] ${subG.tone}`}>{subG.grade}</div>
-                            </td>
-                          )
-                        })}
-                        <td className="p-3 text-center font-black text-pink-700 bg-white">{r.total}</td>
-                        <td className="p-3 text-center font-bold text-emerald-700 bg-white">{r.percentage.toFixed(2)}</td>
-                        <td className={`p-3 text-center font-black bg-white ${tone}`}>{grade}</td>
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
+          
+          <div id="broadsheet-print-area">
+            <div className="px-5 py-4 border-b border-slate-100">
+              <h3 className="text-sm font-bold text-[#4A2E1B]">{classById[selectedClass]} · {selectedTerm} Broadsheet</h3>
+              <p className="text-[11px] text-gray-600 mt-0.5">{rows.length} students · Class Average {classAverage}%{selectedSubjectIds.length > 0 && ` · ${classSubjectIds.length} subject(s) filtered`}</p>
             </div>
-          )}
+            {rows.length === 0 ? (
+              <div className="p-12 text-center text-xs text-gray-500 italic">No students or scores yet.</div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs whitespace-nowrap">
+                  <thead className="bg-[#4A2E1B] text-white">
+                    <tr>
+                      <th className="p-2 w-12 text-white"></th>
+                      <th className="p-3 sticky left-12 bg-[#4A2E1B] text-white">Name</th>
+                      <th className="p-3 text-center text-white">Age</th>
+                      <th className="p-3 text-center text-white">Pos.</th>
+                      {classSubjectIds.map((sid) => (
+                        <th key={sid} className="p-3 text-center border-l border-pink-900/50 text-white">{subjectById[sid]}<br /><span className="text-[10px] opacity-90">(100)</span></th>
+                      ))}
+                      <th className="p-3 text-center border-l border-pink-900 text-white">Total</th>
+                      <th className="p-3 text-center border-l border-pink-900 text-white">Avg (%)</th>
+                      <th className="p-3 text-center border-l border-pink-900 text-white">Grade</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-pink-100 bg-white">
+                    {rows.map((r) => {
+                      const { grade, tone } = gradeFromTotal(r.percentage)
+                      return (
+                        <tr key={r.id} className="hover:bg-pink-50/40">
+                          <td className="p-2 bg-white">
+                            {r.passport ? (
+                              <img src={r.passport} alt={r.name} className="w-8 h-10 object-cover rounded ring-1 ring-slate-200" />
+                            ) : (
+                              <div className="w-8 h-10 rounded bg-slate-100 ring-1 ring-slate-200" />
+                            )}
+                          </td>
+                          <td className="p-3 font-bold text-[#4A2E1B] bg-white">
+                            <button onClick={() => { const st = classStudents.find((s) => s.id === r.id); if (st) setPreviewStudent(st) }} className="text-left hover:text-pink-700 hover:underline">{r.name}</button>
+                            <div className="text-[10px] text-gray-600 font-mono font-normal">{r.admissionNo}</div>
+                          </td>
+                          <td className="p-3 text-center text-[#1A2332] bg-white">{r.age ?? '—'}</td>
+                          <td className="p-3 text-center font-black text-[#4A2E1B] bg-white">{ordinal(r.rank)}</td>
+                          {classSubjectIds.map((sid) => {
+                            const s = r.subjects[sid]
+                            if (!s) return <td key={sid} className="p-3 text-center bg-gray-50 text-gray-400">–</td>
+                            const subG = gradeFromTotal(s.total)
+                            return (
+                              <td key={sid} className="p-3 text-center border-l border-pink-100 bg-white">
+                                <div className={s.total < 40 ? 'text-red-700 font-bold' : 'text-[#1A2332] font-semibold'}>{s.total}</div>
+                                <div className={`text-[10px] ${subG.tone}`}>{subG.grade}</div>
+                              </td>
+                            )
+                          })}
+                          <td className="p-3 text-center font-black text-pink-700 bg-white">{r.total}</td>
+                          <td className="p-3 text-center font-bold text-emerald-700 bg-white">{r.percentage.toFixed(2)}</td>
+                          <td className={`p-3 text-center font-black bg-white ${tone}`}>{grade}</td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
         </div>
       )}
 
@@ -4288,8 +4215,10 @@ function BroadsheetTab({
           onClose={() => setPreviewStudent(null)}
         />
       )}
-
-      {/* ============================================================
+    </div>
+  )
+}
+{/* ============================================================
           HIDDEN PRINT BLOCK — only visible when window.print() runs.
           Branding + scoped data per correction #3, #4, #5.
           ============================================================ */}
