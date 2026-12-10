@@ -1,6 +1,10 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+/* ============================================================================
+   THE TRUSTWORTHY SCHOOLS — REPORT CARD COMPONENT
+   ============================================================================ */
+
+import { useEffect, useRef } from 'react'
 import { supabase } from '@/lib/supabase'
 
 /* ============================================================================
@@ -21,10 +25,65 @@ export const SCHOOL = {
   logo: 'https://raw.githubusercontent.com/ideolixlearninghub/Trustworthy_schoolsexam/main/The%20trustworthy%20school%20logo.jpg',
 }
 
-/* ... types unchanged ... */
+/* ============================================================================
+   TYPES
+   ============================================================================ */
+
+export type ReportStudent = {
+  id: string
+  admission_number: string
+  full_name: string
+  class_id: string | null
+  gender: 'Male' | 'Female' | null
+  date_of_birth: string | null
+  passport_url: string | null
+}
+
+export type ReportSubject = { id: string; name: string }
+
+export type ReportScore = {
+  id: string
+  student_id: string
+  subject_id: string
+  test_score: number | null
+  exam_score: number | null
+  term: string
+  session: string
+}
+
+export type ReportBehavioural = {
+  affective: Record<string, number>
+  psychomotor: Record<string, number>
+  teacher_comment: string | null
+}
+
+export type ReportAttendanceSummary = {
+  days_present: number
+  total_days: number
+  remark: string | null
+}
+
+export type ReportAttendanceRow = {
+  status: 'Present' | 'Absent' | 'Late'
+}
+
+export type ReportCardData = {
+  student: ReportStudent
+  className: string
+  term: string
+  session: string
+  subjects: ReportSubject[]
+  scores: ReportScore[]
+  behavioural: ReportBehavioural | null
+  attendanceSummary: ReportAttendanceSummary | null
+  attendanceRows: ReportAttendanceRow[]
+  classRanks: Record<string, number>
+  overallRank: number | null
+  totalStudentsInClass: number
+}
 
 /* ============================================================================
-   HELPERS  (unchanged — gradeFromTotal now returns badge too)
+   HELPERS
    ============================================================================ */
 
 const AFFECTIVE_TRAITS = [
@@ -52,15 +111,15 @@ const RATING_LABELS: Record<number, string> = {
 }
 
 function gradeFromTotal(total: number) {
-  if (total >= 70) return { grade: 'A1', tone: 'text-emerald-700', badge: 'bg-emerald-600 text-white' }
-  if (total >= 65) return { grade: 'B2', tone: 'text-emerald-700', badge: 'bg-emerald-600 text-white' }
-  if (total >= 60) return { grade: 'B3', tone: 'text-emerald-700', badge: 'bg-emerald-500 text-white' }
-  if (total >= 55) return { grade: 'C4', tone: 'text-blue-700', badge: 'bg-blue-600 text-white' }
-  if (total >= 50) return { grade: 'C5', tone: 'text-blue-700', badge: 'bg-blue-500 text-white' }
-  if (total >= 45) return { grade: 'C6', tone: 'text-blue-700', badge: 'bg-blue-400 text-white' }
-  if (total >= 40) return { grade: 'D7', tone: 'text-amber-700', badge: 'bg-amber-500 text-white' }
-  if (total >= 35) return { grade: 'E8', tone: 'text-amber-700', badge: 'bg-amber-600 text-white' }
-  return { grade: 'F9', tone: 'text-red-700', badge: 'bg-red-600 text-white' }
+  if (total >= 70) return { grade: 'A1', badge: 'bg-emerald-600 text-white' }
+  if (total >= 65) return { grade: 'B2', badge: 'bg-emerald-600 text-white' }
+  if (total >= 60) return { grade: 'B3', badge: 'bg-emerald-500 text-white' }
+  if (total >= 55) return { grade: 'C4', badge: 'bg-blue-600 text-white' }
+  if (total >= 50) return { grade: 'C5', badge: 'bg-blue-500 text-white' }
+  if (total >= 45) return { grade: 'C6', badge: 'bg-blue-400 text-white' }
+  if (total >= 40) return { grade: 'D7', badge: 'bg-amber-500 text-white' }
+  if (total >= 35) return { grade: 'E8', badge: 'bg-amber-600 text-white' }
+  return { grade: 'F9', badge: 'bg-red-600 text-white' }
 }
 
 function remarkFromTotal(total: number): string {
@@ -91,13 +150,73 @@ function getPrincipalRemark(avgPercentage: number): string {
 }
 
 /* ============================================================================
+   DATA LOADER
+   ============================================================================ */
+
+export async function loadReportCardData(
+  student: ReportStudent,
+  term: string,
+  session: string
+): Promise<ReportCardData | null> {
+  if (!student.class_id) return null
+
+  const [clsRes, subjRes, scRes, behRes, attSumRes, attRowsRes, classmatesRes] = await Promise.all([
+    supabase.from('classes').select('name').eq('id', student.class_id).maybeSingle(),
+    supabase.from('subjects').select('*').order('name'),
+    supabase.from('scores').select('*').eq('student_id', student.id).eq('term', term).eq('session', session),
+    supabase
+      .from('behavioural_ratings')
+      .select('*')
+      .eq('student_id', student.id)
+      .eq('term', term)
+      .eq('session', session)
+      .maybeSingle(),
+    supabase
+      .from('attendance_summary')
+      .select('*')
+      .eq('student_id', student.id)
+      .eq('term', term)
+      .eq('session', session)
+      .maybeSingle(),
+    supabase.from('attendance').select('*').eq('student_id', student.id),
+    supabase.from('students').select('id').eq('class_id', student.class_id),
+  ])
+
+  const classmates = (classmatesRes.data || []) as { id: string }[]
+  const beh = behRes.data as any
+  const summary = attSumRes.data as any
+
+  return {
+    student,
+    className: (clsRes.data as any)?.name || '—',
+    term,
+    session,
+    subjects: (subjRes.data || []) as ReportSubject[],
+    scores: (scRes.data || []) as ReportScore[],
+    behavioural: beh
+      ? {
+          affective: beh.affective || {},
+          psychomotor: beh.psychomotor || {},
+          teacher_comment: beh.teacher_comment || null,
+        }
+      : null,
+    attendanceSummary: summary
+      ? { days_present: summary.days_present, total_days: summary.total_days, remark: summary.remark || null }
+      : null,
+    attendanceRows: (attRowsRes.data || []) as ReportAttendanceRow[],
+    classRanks: {},
+    overallRank: null,
+    totalStudentsInClass: classmates.length,
+  }
+}
+
+/* ============================================================================
    COMPONENT
    ============================================================================ */
 
 export default function ReportCard({ data }: { data: ReportCardData }) {
   const { student, className, term, session, subjects, scores, behavioural } = data
   const rootRef = useRef<HTMLDivElement>(null)
-  const [pdfReady, setPdfReady] = useState(false)
 
   const subjectById = Object.fromEntries(subjects.map((s) => [s.id, s.name]))
 
@@ -112,7 +231,6 @@ export default function ReportCard({ data }: { data: ReportCardData }) {
         exam: sc.exam_score ?? 0,
         total,
         grade: g.grade,
-        tone: g.tone,
         badge: g.badge,
         remark: remarkFromTotal(total),
       }
@@ -129,86 +247,29 @@ export default function ReportCard({ data }: { data: ReportCardData }) {
       const pct = total_days > 0 ? Math.round((days_present / total_days) * 100) : 0
       return `${days_present} / ${total_days} (${pct}%)`
     }
-    const rows = data.attendanceRows
-    if (rows.length === 0) return '—'
-    const present = rows.filter((r) => r.status === 'Present').length
-    const late = rows.filter((r) => r.status === 'Late').length
-    const pct = Math.round(((present + late) / rows.length) * 100)
-    return `${present + late} / ${rows.length} (${pct}%)`
+    const r = data.attendanceRows
+    if (r.length === 0) return '—'
+    const present = r.filter((x) => x.status === 'Present').length
+    const late = r.filter((x) => x.status === 'Late').length
+    const pct = Math.round(((present + late) / r.length) * 100)
+    return `${present + late} / ${r.length} (${pct}%)`
   })()
 
   const principalRemark = getPrincipalRemark(avg)
 
-  /* Wait for every <img> inside the report to finish loading before flagging
-     the node as PDF-ready. This is what stops blank captures. */
-  useEffect(() => {
-    if (!rootRef.current) return
-    const imgs = Array.from(rootRef.current.querySelectorAll('img'))
-    if (imgs.length === 0) {
-      setPdfReady(true)
-      return
-    }
-    let remaining = imgs.length
-    const done = () => {
-      remaining -= 1
-      if (remaining <= 0) setPdfReady(true)
-    }
-    imgs.forEach((img) => {
-      if (img.complete && img.naturalWidth > 0) {
-        done()
-      } else {
-        img.addEventListener('load', done, { once: true })
-        img.addEventListener('error', done, { once: true })
-      }
-    })
-  }, [])
-
   return (
     <>
-      {/* ============================================================
-          PRINT STYLESHEET
-          Scoped so it is html2canvas-safe:
-          - Only hides elements marked .pdf-ignore
-          - Does NOT use `body * { visibility: hidden }`
-          - Does NOT use absolute positioning that clips content
-          ============================================================ */}
+      {/* 
+        Minimal print CSS. We rely on the portal wrapper (#print-portal-root) 
+        to isolate this component during printing, so we don't need complex 
+        hiding rules here. 
+      */}
       <style
         dangerouslySetInnerHTML={{
           __html: `
-            @page { size: A4 portrait; margin: 0; }
-
-            /* On-screen A4 sheet */
-            .rc-a4 {
-              width: 210mm;
-              min-height: 297mm;
-              margin: 0 auto;
-              background: #ffffff;
-              position: relative;
-              overflow: visible;
-            }
-            @media screen {
-              .rc-a4 { box-shadow: 0 10px 30px rgba(15,23,42,0.12); border-radius: 12px; }
-            }
-
-            /* Print: hide noise, keep layout intact */
             @media print {
-              html, body {
-                margin: 0 !important;
-                padding: 0 !important;
-                background: #ffffff !important;
-                -webkit-print-color-adjust: exact;
-                print-color-adjust: exact;
-              }
-              .pdf-ignore { display: none !important; }
-              .rc-a4 {
-                width: 210mm !important;
-                min-height: 297mm !important;
-                box-shadow: none !important;
-                border-radius: 0 !important;
-                padding: 12mm 10mm !important;
-                margin: 0 !important;
-              }
-              /* Keep logical blocks from splitting badly across pages */
+              @page { size: A4 portrait; margin: 10mm; }
+              body { background: #ffffff !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
               .rc-block { break-inside: avoid; page-break-inside: avoid; }
             }
           `,
@@ -217,38 +278,36 @@ export default function ReportCard({ data }: { data: ReportCardData }) {
 
       <div
         ref={rootRef}
-        className="rc-a4 report-card-root p-4 sm:p-8 print:p-0"
-        data-pdf-ready={pdfReady ? 'true' : 'false'}
+        className="rc-a4 w-full max-w-[210mm] mx-auto bg-white p-4 sm:p-8 text-gray-900 relative overflow-hidden sm:shadow-lg sm:rounded-xl print:shadow-none print:rounded-none print:p-0 print:max-w-none"
         style={{ WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}
       >
-        {/* ==================== WATERMARK ====================
-            Rendered as an <img>, not a CSS background, so html2canvas
-            and react-to-print capture it reliably. */}
-        <div className="pointer-events-none absolute inset-0 flex items-center justify-center overflow-hidden" aria-hidden="true">
+        {/* WATERMARK */}
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center overflow-hidden z-0" aria-hidden="true">
           <img
             src={SCHOOL.logo}
             alt=""
             crossOrigin="anonymous"
-            className="w-1/2 h-auto object-contain select-none"
-            style={{ opacity: 0.05 }}
             draggable={false}
+            style={{ width: '55%', opacity: 0.05 }}
           />
         </div>
 
-        {/* ==================== CONTENT ==================== */}
         <div className="relative z-10 flex flex-col min-h-full">
-          {/* HEADER */}
+          {/* ==================== HEADER ==================== */}
           <div className="rc-block pb-3 border-b-2 border-[#4A2E1B]">
-            {/* Mobile header */}
             <div className="flex sm:hidden items-center justify-between gap-3 mb-2">
               <img src={SCHOOL.logo} alt="Logo" crossOrigin="anonymous" className="w-14 h-14 object-contain shrink-0" />
-              <Passport student={student} size="mobile" />
+              <Passport student={student} variant="mobile" />
             </div>
 
-            {/* Desktop header */}
             <div className="hidden sm:flex items-center justify-between gap-4">
-              <img src={SCHOOL.logo} alt="Logo" crossOrigin="anonymous" className="w-20 h-20 sm:w-24 sm:h-24 object-contain shrink-0" />
-              <div className="text-center flex-1">
+              <img
+                src={SCHOOL.logo}
+                alt="Logo"
+                crossOrigin="anonymous"
+                className="w-20 sm:w-24 h-20 sm:h-24 object-contain shrink-0"
+              />
+              <div className="text-center flex-1 min-w-0">
                 <h1 className="text-xl sm:text-2xl font-black text-[#4A2E1B] tracking-tight uppercase leading-tight mb-1">
                   {SCHOOL.name}
                 </h1>
@@ -259,10 +318,9 @@ export default function ReportCard({ data }: { data: ReportCardData }) {
                   {SCHOOL.email} · {SCHOOL.website}
                 </p>
               </div>
-              <Passport student={student} size="desktop" />
+              <Passport student={student} variant="desktop" />
             </div>
 
-            {/* Mobile school name */}
             <div className="sm:hidden text-center">
               <h1 className="text-base font-black text-[#4A2E1B] tracking-tight uppercase leading-tight mb-1">
                 {SCHOOL.name}
@@ -274,7 +332,7 @@ export default function ReportCard({ data }: { data: ReportCardData }) {
             </div>
           </div>
 
-          {/* TERM TITLE */}
+          {/* ==================== TERM TITLE ==================== */}
           <div className="rc-block text-center py-2">
             <h2 className="text-sm sm:text-base font-black text-[#4A2E1B] uppercase tracking-wide">
               {term} Report Card
@@ -282,7 +340,7 @@ export default function ReportCard({ data }: { data: ReportCardData }) {
             <p className="text-[10px] sm:text-[11px] text-gray-500">Academic Session: {session}</p>
           </div>
 
-          {/* STUDENT INFO */}
+          {/* ==================== STUDENT INFO ==================== */}
           <div className="rc-block grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1 sm:gap-2 py-2 border-y border-slate-200 text-xs">
             <InfoRow label="Name" value={student.full_name} />
             <InfoRow label="Admission No." value={student.admission_number} />
@@ -292,7 +350,7 @@ export default function ReportCard({ data }: { data: ReportCardData }) {
             <InfoRow label="Attendance" value={attDisplay} />
           </div>
 
-          {/* DESKTOP TABLE */}
+          {/* ==================== DESKTOP TABLE ==================== */}
           <div className="rc-block mt-3 hidden sm:block">
             <table className="w-full text-left text-xs border border-slate-300">
               <thead className="bg-[#4A2E1B] text-white">
@@ -313,7 +371,9 @@ export default function ReportCard({ data }: { data: ReportCardData }) {
                     <td className="p-1.5 border border-slate-300 text-center">{r.exam}</td>
                     <td className="p-1.5 border border-slate-300 text-center font-bold">{r.total}</td>
                     <td className="p-1.5 border border-slate-300 text-center">
-                      <span className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-black ${r.badge}`}>{r.grade}</span>
+                      <span className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-black ${r.badge}`}>
+                        {r.grade}
+                      </span>
                     </td>
                     <td className="p-1.5 border border-slate-300 text-center font-bold text-gray-700">{r.remark}</td>
                   </tr>
@@ -337,7 +397,9 @@ export default function ReportCard({ data }: { data: ReportCardData }) {
                   <tr>
                     <td className="p-1.5 border border-slate-300 font-bold">AVERAGE</td>
                     <td className="p-1.5 border border-slate-300" colSpan={2}></td>
-                    <td className="p-1.5 border border-slate-300 text-center font-bold text-emerald-700">{avgStr}%</td>
+                    <td className="p-1.5 border border-slate-300 text-center font-bold text-emerald-700">
+                      {avgStr}%
+                    </td>
                     <td className="p-1.5 border border-slate-300" colSpan={2}></td>
                   </tr>
                 </tfoot>
@@ -345,16 +407,19 @@ export default function ReportCard({ data }: { data: ReportCardData }) {
             </table>
           </div>
 
-          {/* MOBILE CARDS */}
+          {/* ==================== MOBILE CARDS ==================== */}
           <div className="rc-block mt-3 sm:hidden space-y-3">
             {rows.length === 0 && (
               <p className="text-center text-gray-400 italic text-xs py-4">No scores recorded.</p>
             )}
+
             {rows.map((r) => (
               <div key={r.subject_id} className="rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden">
                 <div className="flex items-center justify-between gap-2 px-3 py-2 bg-slate-50 border-b border-slate-200">
                   <span className="font-bold text-[13px] text-[#4A2E1B] leading-tight">{r.subject_name}</span>
-                  <span className={`shrink-0 inline-flex items-center justify-center min-w-[34px] px-2 py-0.5 rounded-full text-[11px] font-black ${r.badge}`}>
+                  <span
+                    className={`shrink-0 inline-flex items-center justify-center min-w-[34px] px-2 py-0.5 rounded-full text-[11px] font-black ${r.badge}`}
+                  >
                     {r.grade}
                   </span>
                 </div>
@@ -378,15 +443,20 @@ export default function ReportCard({ data }: { data: ReportCardData }) {
                 </div>
               </div>
             ))}
+
             {rows.length > 0 && (
               <div className="rounded-xl border-2 border-[#4A2E1B] overflow-hidden bg-[#4A2E1B]/5">
                 <div className="grid grid-cols-2 divide-x divide-[#4A2E1B]/20">
                   <div className="px-3 py-3 text-center">
-                    <span className="block text-[9px] uppercase tracking-wider text-[#4A2E1B]/70 font-bold mb-1">Total Score</span>
+                    <span className="block text-[9px] uppercase tracking-wider text-[#4A2E1B]/70 font-bold mb-1">
+                      Total Score
+                    </span>
                     <span className="text-lg font-black text-pink-700">{sum}</span>
                   </div>
                   <div className="px-3 py-3 text-center">
-                    <span className="block text-[9px] uppercase tracking-wider text-[#4A2E1B]/70 font-bold mb-1">Average</span>
+                    <span className="block text-[9px] uppercase tracking-wider text-[#4A2E1B]/70 font-bold mb-1">
+                      Average
+                    </span>
                     <span className="text-lg font-black text-emerald-700">{avgStr}%</span>
                   </div>
                 </div>
@@ -394,7 +464,7 @@ export default function ReportCard({ data }: { data: ReportCardData }) {
             )}
           </div>
 
-          {/* BEHAVIOURAL */}
+          {/* ==================== BEHAVIOURAL ==================== */}
           {behavioural && (
             <div className="rc-block mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
@@ -444,7 +514,7 @@ export default function ReportCard({ data }: { data: ReportCardData }) {
             </div>
           )}
 
-          {/* COMMENTS */}
+          {/* ==================== COMMENTS ==================== */}
           <div className="rc-block mt-3 space-y-2">
             {behavioural?.teacher_comment && (
               <div>
@@ -466,36 +536,64 @@ export default function ReportCard({ data }: { data: ReportCardData }) {
             </div>
           </div>
 
-          {/* FOOTER */}
+          {/* ==================== FOOTER ==================== */}
           <div className="rc-block mt-auto pt-6">
             <div className="pt-4 border-t-2 border-dashed border-slate-300">
               <div className="hidden sm:flex items-end justify-between px-4 sm:px-12">
                 <div className="text-center w-56 pb-2">
-                  <p className="text-sm font-black text-gray-900 border-b border-black pb-1 mb-1">{PROPRIETOR_NAME}</p>
+                  <p className="text-sm font-black text-gray-900 border-b border-black pb-1 mb-1">
+                    {PROPRIETOR_NAME}
+                  </p>
                   <p className="text-xs font-bold text-[#4A2E1B] uppercase tracking-wider">Proprietress</p>
                 </div>
                 <div className="relative w-28 h-28 flex items-center justify-center">
-                  <img src={SCHOOL_STAMP_URL} alt="School Stamp" crossOrigin="anonymous"
+                  <img
+                    src={SCHOOL_STAMP_URL}
+                    alt="School Stamp"
+                    crossOrigin="anonymous"
                     className="absolute inset-0 w-full h-full object-contain"
-                    onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none' }} />
-                  <img src={PROPRIETOR_SIGNATURE_URL} alt="Signature" crossOrigin="anonymous"
+                    onError={(e) => {
+                      ;(e.currentTarget as HTMLImageElement).style.display = 'none'
+                    }}
+                  />
+                  <img
+                    src={PROPRIETOR_SIGNATURE_URL}
+                    alt="Signature"
+                    crossOrigin="anonymous"
                     className="relative z-10 max-h-16 max-w-[100px] object-contain"
-                    onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none' }} />
+                    onError={(e) => {
+                      ;(e.currentTarget as HTMLImageElement).style.display = 'none'
+                    }}
+                  />
                 </div>
               </div>
 
               <div className="sm:hidden flex flex-col items-center gap-3">
                 <div className="text-center w-48">
-                  <p className="text-xs font-black text-gray-900 border-b border-black pb-1 mb-1">{PROPRIETOR_NAME}</p>
+                  <p className="text-xs font-black text-gray-900 border-b border-black pb-1 mb-1">
+                    {PROPRIETOR_NAME}
+                  </p>
                   <p className="text-[10px] font-bold text-[#4A2E1B] uppercase tracking-wider">Proprietress</p>
                 </div>
                 <div className="relative w-20 h-20 flex items-center justify-center">
-                  <img src={SCHOOL_STAMP_URL} alt="School Stamp" crossOrigin="anonymous"
+                  <img
+                    src={SCHOOL_STAMP_URL}
+                    alt="School Stamp"
+                    crossOrigin="anonymous"
                     className="absolute inset-0 w-full h-full object-contain"
-                    onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none' }} />
-                  <img src={PROPRIETOR_SIGNATURE_URL} alt="Signature" crossOrigin="anonymous"
+                    onError={(e) => {
+                      ;(e.currentTarget as HTMLImageElement).style.display = 'none'
+                    }}
+                  />
+                  <img
+                    src={PROPRIETOR_SIGNATURE_URL}
+                    alt="Signature"
+                    crossOrigin="anonymous"
                     className="relative z-10 max-h-12 max-w-[80px] object-contain"
-                    onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none' }} />
+                    onError={(e) => {
+                      ;(e.currentTarget as HTMLImageElement).style.display = 'none'
+                    }}
+                  />
                 </div>
               </div>
             </div>
@@ -523,8 +621,8 @@ function InfoRow({ label, value }: { label: string; value: string }) {
   )
 }
 
-function Passport({ student, size }: { student: ReportStudent; size: 'mobile' | 'desktop' }) {
-  const dims = size === 'desktop' ? 'w-20 h-24 sm:w-24 sm:h-28' : 'w-14 h-16'
+function Passport({ student, variant }: { student: ReportStudent; variant: 'mobile' | 'desktop' }) {
+  const dims = variant === 'desktop' ? 'w-20 sm:w-24 h-24 sm:h-28' : 'w-14 h-16'
   if (student.passport_url) {
     return (
       <img
