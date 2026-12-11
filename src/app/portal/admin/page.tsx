@@ -4050,7 +4050,6 @@ function BroadsheetTab({
                       <th className="p-3 text-center text-white">Age</th>
                       <th className="p-3 text-center text-white">Pos.</th>
                       
-                      {/* Render columns based on displaySubjectIds */}
                       {displaySubjectIds.map((sid) => (
                         <th key={sid} className="p-3 text-center border-l border-pink-900/50 text-white">
                           {subjectById[sid]}
@@ -4081,7 +4080,6 @@ function BroadsheetTab({
                           <td className="p-3 text-center text-[#1A2332] bg-white">{r.age ?? '—'}</td>
                           <td className="p-3 text-center font-black text-[#4A2E1B] bg-white">{ordinal(r.rank)}</td>
                           
-                          {/* SUBJECT SCORES - SAFE MAPPING */}
                           {displaySubjectIds.map((sid) => {
                             const s = r.subjects[sid]
                             if (!s) return <td key={`${r.id}-${sid}`} className="p-3 text-center bg-gray-50 text-gray-400">–</td>
@@ -4119,10 +4117,7 @@ function BroadsheetTab({
         />
       )}
 
-      {/* ============================================================
-          HIDDEN PRINT BLOCK — only visible when window.print() runs.
-          Branding + scoped data per correction #3, #4, #5.
-          ============================================================ */}
+      {/* HIDDEN PRINT BLOCK */}
       <div id="broadsheet-print" className="print-only">
         <div className="print-header">
           <img src={SCHOOL.logo} alt="Logo" />
@@ -4140,7 +4135,7 @@ function BroadsheetTab({
           <strong>Subjects:</strong>{' '}
           {selectedSubjectIds.length === 0
             ? 'All Subjects'
-            : classSubjectIds.map((sid) => subjectById[sid] || sid).join(', ')}
+            : displaySubjectIds.map((sid) => subjectById[sid] || sid).join(', ')}
           &nbsp;·&nbsp;
           <strong>Students:</strong> {rows.length}
           &nbsp;·&nbsp;
@@ -4156,7 +4151,7 @@ function BroadsheetTab({
                 <th style={{ textAlign: 'left' }}>Name</th>
                 <th style={{ width: 28 }}>Age</th>
                 <th style={{ width: 36 }}>Pos.</th>
-                {classSubjectIds.map((sid) => (
+                {displaySubjectIds.map((sid) => (
                   <th key={sid}>{subjectById[sid] || sid}</th>
                 ))}
                 <th>Total</th>
@@ -4174,7 +4169,7 @@ function BroadsheetTab({
                     <td className="name">{r.name}</td>
                     <td>{r.age ?? '—'}</td>
                     <td>{ordinal(r.rank)}</td>
-                    {classSubjectIds.map((sid) => {
+                    {displaySubjectIds.map((sid) => {
                       const s = r.subjects[sid]
                       return <td key={sid}>{s ? s.total : '–'}</td>
                     })}
