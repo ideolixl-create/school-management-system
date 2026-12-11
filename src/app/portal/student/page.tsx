@@ -1,6 +1,6 @@
 'use client'
 
-/* ===========================================================================
+/* ============================================================================
    THE TRUSTWORTHY SCHOOLS — STUDENT PORTAL
    ============================================================================ */
 
@@ -432,12 +432,33 @@ function ReportCardTab({
   const [reportData, setReportData] = useState<ReportCardData | null>(null)
   const [loadingCard, setLoadingCard] = useState(false)
   
-  // ✅ 1. We need a ref for the hidden iframe
   const iframeRef = useRef<HTMLIFrameElement>(null)
 
-  // ... (keep your useEffect for fetching publications and reportData exactly the same) ...
+  useEffect(() => {
+    if (!student.class_id) { setLoading(false); return }
+    ;(async () => {
+      setLoading(true)
+      const { data, error } = await supabase
+        .from('report_card_publications')
+        .select('*')
+        .eq('class_id', student.class_id)
+        .order('published_at', { ascending: false })
+      if (error) showToast('Failed to load report cards.', 'error')
+      setPublications((data || []) as ReportCardPub[])
+      setLoading(false)
+    })()
+  }, [student.class_id, showToast])
 
-  // ✅ 2. This effect populates the iframe as soon as the report card data is ready
+  useEffect(() => {
+    if (!selected || !student.class_id) return
+    ;(async () => {
+      setLoadingCard(true)
+      const data = await loadReportCardData(student, selected.term, selected.session)
+      setReportData(data)
+      setLoadingCard(false)
+    })()
+  }, [selected, student])
+
   useEffect(() => {
     if (!reportData || !iframeRef.current) return
 
@@ -445,7 +466,6 @@ function ReportCardTab({
     const doc = iframe.contentWindow?.document
     if (!doc) return
 
-    // Get the HTML from the visible report card
     const printArea = document.getElementById('report-card-print-area')
     if (!printArea) return
 
@@ -456,18 +476,9 @@ function ReportCardTab({
           <title>Report Card</title>
           <script src="https://cdn.tailwindcss.com"></script>
           <style>
-            /* Force A4 layout and exact colors */
             @page { size: A4 portrait; margin: 0; }
             body { margin: 0; padding: 0; background: white; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-            .rc-a4 { 
-              width: 210mm !important; 
-              height: 297mm !important; 
-              padding: 8mm !important; 
-              margin: 0 auto !important; 
-              box-shadow: none !important; 
-              border-radius: 0 !important; 
-              box-sizing: border-box !important;
-            }
+            .rc-a4 { width: 210mm !important; height: 297mm !important; padding: 8mm !important; margin: 0 auto !important; box-shadow: none !important; border-radius: 0 !important; box-sizing: border-box !important; }
             .rc-block { break-inside: avoid; page-break-inside: avoid; }
           </style>
         </head>
@@ -479,21 +490,30 @@ function ReportCardTab({
     doc.close()
   }, [reportData])
 
-  // ✅ 3. The print button now just tells the iframe to print
   function printReportCard() {
     if (!iframeRef.current || !iframeRef.current.contentWindow) {
       showToast('Report card is still loading. Please wait a moment.', 'warn')
       return
     }
-    
-    // Wait a split second to ensure Tailwind CDN has applied styles inside the iframe
     setTimeout(() => {
       iframeRef.current?.contentWindow?.focus()
       iframeRef.current?.contentWindow?.print()
     }, 500)
   }
 
-  // ... (keep the loading and publications return blocks the same) ...
+  if (loading) return <div className="text-center py-20 text-sm text-gray-500 italic">Loading…</div>
+
+  if (publications.length === 0) {
+    return (
+      <div className="bg-white rounded-2xl shadow-sm ring-1 ring-slate-200 p-12 text-center">
+        <p className="text-4xl mb-3">📭</p>
+        <h2 className="text-base font-bold text-[#4A2E1B]">No Report Cards Available</h2>
+        <p className="text-xs text-gray-500 mt-2 max-w-md mx-auto">
+          Your report cards will appear here once the school publishes them. Please check back later.
+        </p>
+      </div>
+    )
+  }
 
   if (selected) {
     return (
@@ -517,12 +537,9 @@ function ReportCardTab({
           <div className="text-center py-20 text-sm text-gray-500 italic">Loading report card…</div>
         ) : reportData ? (
           <>
-            {/* ✅ 4. This is the area that gets copied to the iframe */}
             <div id="report-card-print-area">
               <ReportCard data={reportData} />
             </div>
-            
-            {/* ✅ 5. The hidden iframe that mobile browsers will actually print */}
             <iframe
               ref={iframeRef}
               style={{ display: 'none' }}
