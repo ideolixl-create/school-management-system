@@ -251,8 +251,17 @@ export default function ReportCard({ data }: { data: ReportCardData }) {
         dangerouslySetInnerHTML={{
           __html: `
             @media print {
-              @page { size: A4 portrait; margin: 10mm; }
+              @page { size: A4 portrait; margin: 0; }
               body { background: #ffffff !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+              .rc-a4 { 
+                width: 210mm !important; 
+                height: 297mm !important; 
+                padding: 8mm !important; 
+                margin: 0 !important;
+                box-sizing: border-box !important;
+                page-break-after: avoid; 
+                page-break-inside: avoid;
+              }
               .rc-block { break-inside: avoid; page-break-inside: avoid; }
             }
           `,
@@ -261,8 +270,8 @@ export default function ReportCard({ data }: { data: ReportCardData }) {
 
       <div
         ref={rootRef}
-        /* We reduced the padding on mobile to fit the table better */
-        className="rc-a4 w-full max-w-[210mm] mx-auto bg-white p-2 sm:p-8 text-gray-900 relative overflow-hidden sm:shadow-lg sm:rounded-xl print:shadow-none print:rounded-none print:p-0 print:max-w-none flex flex-col min-h-[290mm]"
+        /* The min-h and flex-col ensure it fills exactly 297mm on screen and in print */
+        className="rc-a4 w-full max-w-[210mm] mx-auto bg-white p-3 sm:p-8 text-gray-900 relative overflow-hidden flex flex-col min-h-[297mm] sm:shadow-lg sm:rounded-xl print:shadow-none print:rounded-none print:min-h-[297mm] print:h-[297mm]"
         style={{ WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}
       >
         {/* WATERMARK */}
@@ -278,20 +287,19 @@ export default function ReportCard({ data }: { data: ReportCardData }) {
 
         <div className="relative z-10 flex flex-col h-full flex-1">
           {/* ==================== HEADER ==================== */}
-          {/* We removed the separate mobile header to keep things compact and unified */}
-          <div className="rc-block pb-3 border-b-2 border-[#4A2E1B] flex flex-col sm:flex-row items-center justify-between gap-4">
+          <div className="rc-block pb-2 border-b-2 border-[#4A2E1B] flex flex-col sm:flex-row items-center justify-between gap-2 sm:gap-4">
             <img
               src={SCHOOL.logo}
               alt="Logo"
               crossOrigin="anonymous"
-              className="w-16 h-16 sm:w-24 sm:h-24 object-contain shrink-0"
+              className="w-14 h-14 sm:w-24 sm:h-24 object-contain shrink-0"
             />
             <div className="text-center flex-1 min-w-0">
-              <h1 className="text-lg sm:text-2xl font-black text-[#4A2E1B] tracking-tight uppercase leading-tight mb-1">
+              <h1 className="text-base sm:text-2xl font-black text-[#4A2E1B] tracking-tight uppercase leading-tight mb-1">
                 {SCHOOL.name}
               </h1>
-              <p className="text-[10px] sm:text-sm font-bold text-gray-800 mb-1">{SCHOOL.address}</p>
-              <p className="text-[9px] sm:text-xs font-bold text-gray-700">
+              <p className="text-[9px] sm:text-sm font-bold text-gray-800 mb-0.5">{SCHOOL.address}</p>
+              <p className="text-[8px] sm:text-xs font-bold text-gray-700">
                 {SCHOOL.phones.join(' · ')}
                 <br />
                 {SCHOOL.email} · {SCHOOL.website}
@@ -301,15 +309,15 @@ export default function ReportCard({ data }: { data: ReportCardData }) {
           </div>
 
           {/* ==================== TERM TITLE ==================== */}
-          <div className="rc-block text-center py-2">
-            <h2 className="text-xs sm:text-base font-black text-[#4A2E1B] uppercase tracking-wide">
+          <div className="rc-block text-center py-1.5 sm:py-2">
+            <h2 className="text-[11px] sm:text-base font-black text-[#4A2E1B] uppercase tracking-wide">
               {term} Report Card
             </h2>
-            <p className="text-[9px] sm:text-[11px] text-gray-500">Academic Session: {session}</p>
+            <p className="text-[8px] sm:text-[11px] text-gray-500">Academic Session: {session}</p>
           </div>
 
           {/* ==================== STUDENT INFO ==================== */}
-          <div className="rc-block grid grid-cols-2 gap-x-4 gap-y-1 py-2 border-y border-slate-200 text-[10px] sm:text-xs">
+          <div className="rc-block grid grid-cols-2 gap-x-4 gap-y-0.5 sm:gap-y-1 py-1.5 border-y border-slate-200 text-[9px] sm:text-xs">
             <InfoRow label="Name" value={student.full_name} />
             <InfoRow label="Admission No." value={student.admission_number} />
             <InfoRow label="Class" value={className} />
@@ -318,39 +326,38 @@ export default function ReportCard({ data }: { data: ReportCardData }) {
             <InfoRow label="Attendance" value={attDisplay} />
           </div>
 
-          {/* ==================== DESKTOP/MOBILE TABLE ==================== */}
-          {/* Removed the hidden sm:block. Now the table shows on mobile with horizontal scroll if needed */}
-          <div className="rc-block mt-2">
+          {/* ==================== TABLE ==================== */}
+          <div className="rc-block mt-1.5 sm:mt-2">
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-[9px] sm:text-xs border border-slate-300">
+              <table className="w-full text-left text-[8px] sm:text-xs border border-slate-300">
                 <thead className="bg-[#4A2E1B] text-white">
                   <tr>
-                    <th className="p-1 sm:p-1.5 border border-slate-300 text-left">Subject</th>
-                    <th className="p-1 sm:p-1.5 border border-slate-300 text-center w-12 sm:w-16">CA (40)</th>
-                    <th className="p-1 sm:p-1.5 border border-slate-300 text-center w-12 sm:w-16">Exam (60)</th>
-                    <th className="p-1 sm:p-1.5 border border-slate-300 text-center w-12 sm:w-16">Total</th>
-                    <th className="p-1 sm:p-1.5 border border-slate-300 text-center w-12 sm:w-16">Grade</th>
-                    <th className="p-1 sm:p-1.5 border border-slate-300 text-center w-16 sm:w-24">Remarks</th>
+                    <th className="p-0.5 sm:p-1.5 border border-slate-300 text-left">Subject</th>
+                    <th className="p-0.5 sm:p-1.5 border border-slate-300 text-center w-10 sm:w-16">CA (40)</th>
+                    <th className="p-0.5 sm:p-1.5 border border-slate-300 text-center w-10 sm:w-16">Exam (60)</th>
+                    <th className="p-0.5 sm:p-1.5 border border-slate-300 text-center w-10 sm:w-16">Total</th>
+                    <th className="p-0.5 sm:p-1.5 border border-slate-300 text-center w-10 sm:w-16">Grade</th>
+                    <th className="p-0.5 sm:p-1.5 border border-slate-300 text-center w-14 sm:w-24">Remarks</th>
                   </tr>
                 </thead>
                 <tbody>
                   {rows.map((r, i) => (
                     <tr key={r.subject_id} className={i % 2 === 0 ? 'bg-white' : 'bg-slate-50'}>
-                      <td className="p-1 sm:p-1.5 border border-slate-300 font-semibold text-[#4A2E1B]">{r.subject_name}</td>
-                      <td className="p-1 sm:p-1.5 border border-slate-300 text-center">{r.ca}</td>
-                      <td className="p-1 sm:p-1.5 border border-slate-300 text-center">{r.exam}</td>
-                      <td className="p-1 sm:p-1.5 border border-slate-300 text-center font-bold">{r.total}</td>
-                      <td className="p-1 sm:p-1.5 border border-slate-300 text-center">
-                        <span className={`inline-block px-1 py-0.5 rounded sm:px-1.5 text-[8px] sm:text-[10px] font-black ${r.badge}`}>
+                      <td className="p-0.5 sm:p-1.5 border border-slate-300 font-semibold text-[#4A2E1B]">{r.subject_name}</td>
+                      <td className="p-0.5 sm:p-1.5 border border-slate-300 text-center">{r.ca}</td>
+                      <td className="p-0.5 sm:p-1.5 border border-slate-300 text-center">{r.exam}</td>
+                      <td className="p-0.5 sm:p-1.5 border border-slate-300 text-center font-bold">{r.total}</td>
+                      <td className="p-0.5 sm:p-1.5 border border-slate-300 text-center">
+                        <span className={`inline-block px-1 py-0.5 rounded sm:px-1.5 text-[7px] sm:text-[10px] font-black ${r.badge}`}>
                           {r.grade}
                         </span>
                       </td>
-                      <td className="p-1 sm:p-1.5 border border-slate-300 text-center font-bold text-gray-700">{r.remark}</td>
+                      <td className="p-0.5 sm:p-1.5 border border-slate-300 text-center font-bold text-gray-700">{r.remark}</td>
                     </tr>
                   ))}
                   {rows.length === 0 && (
                     <tr>
-                      <td colSpan={6} className="p-4 text-center text-gray-400 italic text-xs">
+                      <td colSpan={6} className="p-2 text-center text-gray-400 italic text-[10px]">
                         No scores recorded for this term.
                       </td>
                     </tr>
@@ -359,18 +366,18 @@ export default function ReportCard({ data }: { data: ReportCardData }) {
                 {rows.length > 0 && (
                   <tfoot className="bg-slate-100">
                     <tr>
-                      <td className="p-1 sm:p-1.5 border border-slate-300 font-bold">TOTAL</td>
-                      <td className="p-1 sm:p-1.5 border border-slate-300" colSpan={2}></td>
-                      <td className="p-1 sm:p-1.5 border border-slate-300 text-center font-black text-pink-700">{sum}</td>
-                      <td className="p-1 sm:p-1.5 border border-slate-300" colSpan={2}></td>
+                      <td className="p-0.5 sm:p-1.5 border border-slate-300 font-bold">TOTAL</td>
+                      <td className="p-0.5 sm:p-1.5 border border-slate-300" colSpan={2}></td>
+                      <td className="p-0.5 sm:p-1.5 border border-slate-300 text-center font-black text-pink-700">{sum}</td>
+                      <td className="p-0.5 sm:p-1.5 border border-slate-300" colSpan={2}></td>
                     </tr>
                     <tr>
-                      <td className="p-1 sm:p-1.5 border border-slate-300 font-bold">AVERAGE</td>
-                      <td className="p-1 sm:p-1.5 border border-slate-300" colSpan={2}></td>
-                      <td className="p-1 sm:p-1.5 border border-slate-300 text-center font-bold text-emerald-700">
+                      <td className="p-0.5 sm:p-1.5 border border-slate-300 font-bold">AVERAGE</td>
+                      <td className="p-0.5 sm:p-1.5 border border-slate-300" colSpan={2}></td>
+                      <td className="p-0.5 sm:p-1.5 border border-slate-300 text-center font-bold text-emerald-700">
                         {avgStr}%
                       </td>
-                      <td className="p-1 sm:p-1.5 border border-slate-300" colSpan={2}></td>
+                      <td className="p-0.5 sm:p-1.5 border border-slate-300" colSpan={2}></td>
                     </tr>
                   </tfoot>
                 )}
@@ -380,17 +387,17 @@ export default function ReportCard({ data }: { data: ReportCardData }) {
 
           {/* ==================== BEHAVIOURAL ==================== */}
           {behavioural && (
-            <div className="rc-block mt-2 sm:mt-3 grid grid-cols-2 gap-2 sm:gap-3">
+            <div className="rc-block mt-1.5 sm:mt-3 grid grid-cols-2 gap-2 sm:gap-3">
               <div>
-                <h3 className="text-[9px] sm:text-[11px] font-black uppercase tracking-wider text-[#4A2E1B] mb-1 border-b border-slate-200 pb-0.5">
+                <h3 className="text-[8px] sm:text-[11px] font-black uppercase tracking-wider text-[#4A2E1B] mb-0.5 border-b border-slate-200 pb-0.5">
                   Affective Traits
                 </h3>
-                <table className="w-full text-[8px] sm:text-[10px]">
+                <table className="w-full text-[7px] sm:text-[10px]">
                   <tbody>
                     {AFFECTIVE_TRAITS.map((t) => (
                       <tr key={t.key} className="border-b border-slate-100">
-                        <td className="py-0.5 text-gray-700">{t.label}</td>
-                        <td className="py-0.5 text-right font-bold text-[#4A2E1B]">
+                        <td className="py-0 text-gray-700">{t.label}</td>
+                        <td className="py-0 text-right font-bold text-[#4A2E1B]">
                           {behavioural.affective?.[t.key] ?? '—'}
                           {behavioural.affective?.[t.key] ? (
                             <span className="text-gray-400 font-normal ml-1">
@@ -404,15 +411,15 @@ export default function ReportCard({ data }: { data: ReportCardData }) {
                 </table>
               </div>
               <div>
-                <h3 className="text-[9px] sm:text-[11px] font-black uppercase tracking-wider text-[#4A2E1B] mb-1 border-b border-slate-200 pb-0.5">
+                <h3 className="text-[8px] sm:text-[11px] font-black uppercase tracking-wider text-[#4A2E1B] mb-0.5 border-b border-slate-200 pb-0.5">
                   Psychomotor Skills
                 </h3>
-                <table className="w-full text-[8px] sm:text-[10px]">
+                <table className="w-full text-[7px] sm:text-[10px]">
                   <tbody>
                     {PSYCHOMOTOR_SKILLS.map((t) => (
                       <tr key={t.key} className="border-b border-slate-100">
-                        <td className="py-0.5 text-gray-700">{t.label}</td>
-                        <td className="py-0.5 text-right font-bold text-[#4A2E1B]">
+                        <td className="py-0 text-gray-700">{t.label}</td>
+                        <td className="py-0 text-right font-bold text-[#4A2E1B]">
                           {behavioural.psychomotor?.[t.key] ?? '—'}
                           {behavioural.psychomotor?.[t.key] ? (
                             <span className="text-gray-400 font-normal ml-1">
@@ -429,38 +436,38 @@ export default function ReportCard({ data }: { data: ReportCardData }) {
           )}
 
           {/* ==================== COMMENTS ==================== */}
-          <div className="rc-block mt-2 sm:mt-3 space-y-1.5 sm:space-y-2">
+          <div className="rc-block mt-1.5 sm:mt-3 space-y-1 sm:space-y-2">
             {behavioural?.teacher_comment && (
               <div>
-                <h3 className="text-[9px] sm:text-[11px] font-black uppercase tracking-wider text-[#4A2E1B] mb-1 border-b border-slate-200 pb-0.5">
+                <h3 className="text-[8px] sm:text-[11px] font-black uppercase tracking-wider text-[#4A2E1B] mb-0.5 border-b border-slate-200 pb-0.5">
                   Class Teacher's Comment
                 </h3>
-                <p className="text-[8px] sm:text-[10px] italic text-gray-700 bg-slate-50 border border-slate-200 rounded p-1.5 sm:p-2">
+                <p className="text-[7px] sm:text-[10px] italic text-gray-700 bg-slate-50 border border-slate-200 rounded p-1 sm:p-2">
                   "{behavioural.teacher_comment}"
                 </p>
               </div>
             )}
             <div>
-              <h3 className="text-[9px] sm:text-[11px] font-black uppercase tracking-wider text-[#4A2E1B] mb-1 border-b border-slate-200 pb-0.5">
+              <h3 className="text-[8px] sm:text-[11px] font-black uppercase tracking-wider text-[#4A2E1B] mb-0.5 border-b border-slate-200 pb-0.5">
                 Principal's Remark
               </h3>
-              <p className="text-[8px] sm:text-[10px] italic text-gray-700 bg-slate-50 border border-slate-200 rounded p-1.5 sm:p-2">
+              <p className="text-[7px] sm:text-[10px] italic text-gray-700 bg-slate-50 border border-slate-200 rounded p-1 sm:p-2">
                 {principalRemark}
               </p>
             </div>
           </div>
 
-          {/* ==================== FOOTER (Pinned to bottom via mt-auto) ==================== */}
-          <div className="rc-block mt-auto pt-4 sm:pt-6">
-            <div className="pt-2 sm:pt-4 border-t-2 border-dashed border-slate-300">
+          {/* ==================== FOOTER ==================== */}
+          <div className="rc-block mt-auto pt-2 sm:pt-4">
+            <div className="pt-1 sm:pt-4 border-t-2 border-dashed border-slate-300">
               <div className="flex items-end justify-between px-2 sm:px-12">
-                <div className="text-center w-32 sm:w-56 pb-2">
-                  <p className="text-[10px] sm:text-sm font-black text-gray-900 border-b border-black pb-1 mb-1">
+                <div className="text-center w-32 sm:w-56 pb-1 sm:pb-2">
+                  <p className="text-[9px] sm:text-sm font-black text-gray-900 border-b border-black pb-0.5 mb-0.5">
                     {PROPRIETOR_NAME}
                   </p>
-                  <p className="text-[8px] sm:text-xs font-bold text-[#4A2E1B] uppercase tracking-wider">Proprietress</p>
+                  <p className="text-[7px] sm:text-xs font-bold text-[#4A2E1B] uppercase tracking-wider">Proprietress</p>
                 </div>
-                <div className="relative w-16 h-16 sm:w-28 sm:h-28 flex items-center justify-center shrink-0">
+                <div className="relative w-12 h-12 sm:w-28 sm:h-28 flex items-center justify-center shrink-0">
                   <img
                     src={SCHOOL_STAMP_URL}
                     alt="School Stamp"
@@ -474,7 +481,7 @@ export default function ReportCard({ data }: { data: ReportCardData }) {
                     src={PROPRIETOR_SIGNATURE_URL}
                     alt="Signature"
                     crossOrigin="anonymous"
-                    className="relative z-10 max-h-10 sm:max-h-16 max-w-[60px] sm:max-w-[100px] object-contain"
+                    className="relative z-10 max-h-8 sm:max-h-16 max-w-[50px] sm:max-w-[100px] object-contain"
                     onError={(e) => {
                       ;(e.currentTarget as HTMLImageElement).style.display = 'none'
                     }}
@@ -483,7 +490,7 @@ export default function ReportCard({ data }: { data: ReportCardData }) {
               </div>
             </div>
 
-            <p className="text-[8px] sm:text-[9px] text-center text-gray-400 mt-2 italic">
+            <p className="text-[7px] sm:text-[9px] text-center text-gray-400 mt-1 sm:mt-2 italic">
               Generated by The Trustworthy Schools Portal · {new Date().toLocaleDateString()}
             </p>
           </div>
@@ -499,7 +506,7 @@ export default function ReportCard({ data }: { data: ReportCardData }) {
 
 function InfoRow({ label, value }: { label: string; value: string }) {
   return (
-    <div className="flex justify-between gap-3 border-b border-slate-100 sm:border-none pb-0.5 sm:pb-0">
+    <div className="flex justify-between gap-1.5 border-b border-slate-100 sm:border-none pb-0.5 sm:pb-0">
       <span className="text-gray-500">{label}:</span>
       <span className="font-bold text-[#4A2E1B] text-right truncate">{value}</span>
     </div>
@@ -507,7 +514,7 @@ function InfoRow({ label, value }: { label: string; value: string }) {
 }
 
 function Passport({ student, variant }: { student: ReportStudent; variant: 'mobile' | 'desktop' }) {
-  const dims = variant === 'desktop' ? 'w-14 h-16 sm:w-20 sm:h-24' : 'w-12 h-14'
+  const dims = variant === 'desktop' ? 'w-12 h-14 sm:w-20 sm:h-24' : 'w-10 h-12'
   if (student.passport_url) {
     return (
       <img
@@ -520,9 +527,9 @@ function Passport({ student, variant }: { student: ReportStudent; variant: 'mobi
   }
   return (
     <div
-      className={`${dims} rounded-md ring-2 ring-[#4A2E1B]/30 bg-slate-50 flex flex-col items-center justify-center text-gray-400 text-[8px] font-bold text-center shrink-0`}
+      className={`${dims} rounded-md ring-2 ring-[#4A2E1B]/30 bg-slate-50 flex flex-col items-center justify-center text-gray-400 text-[6px] sm:text-[8px] font-bold text-center shrink-0`}
     >
-      <span className="text-sm sm:text-base">👤</span>PHOTO
+      <span className="text-xs sm:text-base">👤</span>PHOTO
     </div>
   )
 }
