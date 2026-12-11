@@ -6,7 +6,6 @@
 
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { useRouter } from 'next/navigation'
-import { createPortal } from 'react-dom' // ✅ ADDED FOR PRINTING
 import { supabase } from '@/lib/supabase'
 import ReportCard, { loadReportCardData, type ReportCardData } from '@/components/ReportCard'
 
@@ -221,10 +220,6 @@ export default function StudentPortal() {
   const [subjects, setSubjects] = useState<SubjectRow[]>([])
   const [booting, setBooting] = useState(true)
 
-  // ✅ Required for React Portals in Next.js
-  const [mounted, setMounted] = useState(false)
-  useEffect(() => setMounted(true), [])
-
   const [view, setView] = useState<'report' | 'exams' | 'exam-take' | 'news'>('report')
   const [activeExam, setActiveExam] = useState<CbtExam | null>(null)
 
@@ -362,7 +357,7 @@ export default function StudentPortal() {
         <main className="flex-1">
           <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6">
             {view === 'report' && (
-              <ReportCardTab student={student} klass={klass} subjects={subjects} showToast={showToast} mounted={mounted} />
+              <ReportCardTab student={student} klass={klass} subjects={subjects} showToast={showToast} />
             )}
             {view === 'exams' && (
               <ExamsListTab
@@ -420,17 +415,16 @@ function TabBtn({
 }
 
 /* ============================================================================
-   TAB: REPORT CARD (With React Portal Fix)
+   TAB: REPORT CARD (With iFrame Print Fix)
    ============================================================================ */
 
 function ReportCardTab({
-  student, klass, subjects, showToast, mounted,
+  student, klass, subjects, showToast,
 }: {
   student: Student
   klass: ClassRow | null
   subjects: SubjectRow[]
   showToast: (m: string, t?: Toast['tone']) => void
-  mounted: boolean
 }) {
   const [publications, setPublications] = useState<ReportCardPub[]>([])
   const [loading, setLoading] = useState(true)
@@ -463,6 +457,62 @@ function ReportCardTab({
     })()
   }, [selected, student])
 
+  // ✅ THE EXACT SAME IFRAME PRINT FUNCTION THAT WORKS IN THE BROADSHEET
+  function printReportCard() {
+    const printArea = document.getElementById('report-card-print-area')
+    if (!printArea) {
+      showToast('Report card area not found.', 'error')
+      return
+    }
+
+    const iframe = document.createElement('iframe')
+    iframe.style.position = 'absolute'
+    iframe.style.width = '0px'
+    iframe.style.height = '0px'
+    iframe.style.border = 'none'
+    document.body.appendChild(iframe)
+
+    const doc = iframe.contentWindow?.document
+    if (!doc) return
+
+    doc.open()
+    doc.write(`
+      <html>
+        <head>
+          <title>Report Card</title>
+          <script src="https://cdn.tailwindcss.com"></script>
+          <style>
+            /* Ensure A4 sizing and exact color reproduction */
+            @page { size: A4 portrait; margin: 0; }
+            body { margin: 0; padding: 0; background: white; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+            
+            /* Force full width inside the iframe */
+            .rc-a4 { 
+              width: 210mm !important; 
+              min-height: 297mm !important; 
+              margin: 0 auto !important; 
+              padding: 10mm !important; 
+              box-shadow: none !important; 
+              border-radius: 0 !important; 
+            }
+            .rc-block { break-inside: avoid; page-break-inside: avoid; }
+          </style>
+        </head>
+        <body>
+          ${printArea.innerHTML}
+        </body>
+      </html>
+    `)
+    doc.close()
+
+    // Wait for Tailwind CDN and images to load before printing
+    setTimeout(() => {
+      iframe.contentWindow?.focus()
+      iframe.contentWindow?.print()
+      setTimeout(() => { document.body.removeChild(iframe) }, 1000)
+    }, 1500)
+  }
+
   if (loading) return <div className="text-center py-20 text-sm text-gray-500 italic">Loading…</div>
 
   if (publications.length === 0) {
@@ -488,7 +538,7 @@ function ReportCardTab({
             ← Back to Report Cards
           </button>
           <button
-            onClick={() => setTimeout(() => window.print(), 150)}
+            onClick={printReportCard}
             className="text-xs font-bold bg-[#4A2E1B] text-white px-4 py-2.5 rounded-xl hover:bg-[#382213]"
           >
             🖨️ Print / Save as PDF
@@ -498,24 +548,10 @@ function ReportCardTab({
         {loadingCard ? (
           <div className="text-center py-20 text-sm text-gray-500 italic">Loading report card…</div>
         ) : reportData ? (
-          <>
-            {/* 
-              ✅ THE PRINT FIX: 
-              We teleport the report card into a dedicated div at the bottom of the <body>.
-              This bypasses all max-width wrappers, headers, and layout constraints.
-            */}
-            {mounted && createPortal(
-              <div id="print-portal-root">
-                <ReportCard data={reportData} />
-              </div>,
-              document.body
-            )}
-            
-            {/* On-screen UI view */}
-            <div className="print:hidden">
-               <ReportCard data={reportData} />
-            </div>
-          </>
+          /* This is the area that gets cloned into the iframe */
+          <div id="report-card-print-area">
+            <ReportCard data={reportData} />
+          </div>
         ) : (
           <div className="text-center py-20 text-sm text-gray-500 italic">Failed to load report card data.</div>
         )}
